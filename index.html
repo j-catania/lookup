@@ -4,19 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Look Up — Surveillance Aérienne & Spatiale 3D</title>
+  <meta name="description" content="Interactive 3D globe: satellites, space debris, radiosondes, precipitation radar and near-Earth asteroid flybys.">
 
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tailwind CSS (version épinglée ; le CDN n'expose pas de CORS, donc pas de SRI possible) -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 
   <!-- CesiumJS 3D Engine -->
-  <link href="https://cesium.com/downloads/cesiumjs/releases/1.110/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
-  <script src="https://cesium.com/downloads/cesiumjs/releases/1.110/Build/Cesium/Cesium.js"></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.110/Build/Cesium/Widgets/widgets.css" rel="stylesheet"
+        integrity="sha384-xRN6WgdcsJH7JC0CCcjH1hpLTtHIeEui42pMbu9IV/f+qc6z1++HEBPHRVCyFUUD" crossorigin="anonymous">
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.110/Build/Cesium/Cesium.js"
+          integrity="sha384-MCt1Zb7hRK3h2EL99rHNJQ3FSxtZUIB6ocmJugRk6Zi6NUnanxO6xnUCME/KpJ1D" crossorigin="anonymous"></script>
 
   <!-- Satellite.js pour calculs orbitaux SGP4 TLE -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.0.0/satellite.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.1.4/satellite.min.js"
+          integrity="sha384-iXS/X3cyp9vK+HE7+wcEFAdSTXLG+BWR5UnM6H2qvwYGcFvTodbPuUQ78FM3EC1e" crossorigin="anonymous"></script>
 
-  <!-- Phosphor Icons pour l'aérospatiale -->
-  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <!-- Phosphor Icons (version épinglée, un fichier par graisse utilisée) -->
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css"
+        integrity="sha384-6p9AefaqUhEVheRlj1mpAkbngHXy9mbYMrIdcIt4Jlc9lOLIablJq3bBsLOjGwZ7" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/bold/style.css"
+        integrity="sha384-nblAP2mo2pVPyMQZDw9Xy9Cwgs9lowushAYep4w5+Q9kF4Ibf3n0B/gCMVdR+Vqy" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css"
+        integrity="sha384-pPVoXE8ft+zxKtxIDDI7SfTK6y95NHm4qa+hKEg/hs8VkjW5IP+9/dGOPCbDpUPl" crossorigin="anonymous">
 
   <style>
     @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
@@ -46,8 +55,21 @@
     .mono-num {
       font-family: 'JetBrains Mono', monospace;
     }
-    .cesium-widget-credits {
-      display: none !important;
+    /* Les crédits Cesium/Esri restent visibles (obligation d'attribution), en petit */
+    #creditBar {
+      font-size: 10px;
+      color: rgba(156, 163, 175, 0.9);
+      max-width: 60vw;
+      white-space: nowrap;
+    }
+    #creditBar a,
+    #creditBar .cesium-credit-expand-link,
+    #creditBar .cesium-credit-textContainer { color: rgba(156, 163, 175, 0.95) !important; }
+    #creditBar img { height: 14px; vertical-align: middle; }
+    .cesium-credit-lightbox-overlay { z-index: 50; }
+    :focus-visible {
+      outline: 2px solid #22d3ee;
+      outline-offset: 2px;
     }
     ::-webkit-scrollbar {
       width: 4px;
@@ -56,7 +78,6 @@
       background: #374151;
       border-radius: 4px;
     }
-    /* Glow et transitions douces */
     .hud-backdrop {
       background: rgba(3, 7, 18, 0.88);
       backdrop-filter: blur(16px);
@@ -66,25 +87,34 @@
 </head>
 <body class="relative h-screen w-screen overflow-hidden">
 
+  <noscript>
+    <p style="position:absolute;z-index:100;inset:0;display:flex;align-items:center;justify-content:center;padding:1rem;text-align:center;background:#030712;">
+      JavaScript is required / JavaScript est requis.
+    </p>
+  </noscript>
+
   <!-- Conteneur 3D Cesium -->
   <div id="cesiumContainer"></div>
+
+  <!-- Crédits Cesium / Esri -->
+  <div id="creditBar" class="absolute bottom-1 left-2 z-10"></div>
 
   <!-- Overlay d'arrière-plan pour mobile quand le HUD est ouvert -->
   <div id="mobileBackdrop" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-20 hidden md:hidden transition-opacity"></div>
 
   <!-- Barre Supérieure (Header & Recherche Globale) -->
   <header class="absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex flex-wrap items-center justify-between gap-2.5 pointer-events-none">
-    
+
     <!-- Logo & Titre -->
     <div class="pointer-events-auto flex items-center gap-2.5 bg-gray-950/85 backdrop-blur-md px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-2xl border border-gray-800 shadow-2xl">
       <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-cyan-500/20">
-        <i class="ph-bold ph-globe-hemisphere-east text-lg sm:text-xl"></i>
+        <i class="ph-bold ph-globe-hemisphere-east text-lg sm:text-xl" aria-hidden="true"></i>
       </div>
       <div>
         <h1 class="text-xs sm:text-sm font-bold tracking-wider uppercase text-cyan-400 flex items-center gap-1.5">
           Look Up <span class="text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">3D</span>
         </h1>
-        <p id="i18nSubtitle" class="text-[10px] sm:text-[11px] text-gray-400">Surveillance Aérienne & Spatiale</p>
+        <p data-i18n="subtitle" class="text-[10px] sm:text-[11px] text-gray-400"></p>
       </div>
     </div>
 
@@ -92,62 +122,63 @@
     <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2 bg-gray-950/85 backdrop-blur-md p-1.5 sm:px-3 sm:py-1.5 rounded-2xl border border-gray-800 shadow-2xl">
       <!-- Champ Recherche -->
       <div class="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-gray-900/60 border border-gray-800/80">
-        <i class="ph ph-magnifying-glass text-gray-400 text-base"></i>
-        <input type="text" id="globalSearch" placeholder="Rechercher (ISS, Air France...)" 
+        <i class="ph ph-magnifying-glass text-gray-400 text-base" aria-hidden="true"></i>
+        <input type="text" id="globalSearch" autocomplete="off" enterkeyhint="search"
+               data-i18n-attr="placeholder:searchPlaceholder;aria-label:searchLabel"
                class="bg-transparent text-xs text-white placeholder-gray-500 w-28 sm:w-56 focus:outline-none">
       </div>
 
       <!-- Bouton Ma Position -->
-      <button id="myLocationBtn" title="Recentrer sur ma position" 
+      <button id="myLocationBtn" type="button" data-i18n-attr="title:myPosTitle;aria-label:myPosTitle"
               class="p-2 sm:px-3 sm:py-1.5 bg-cyan-600/80 hover:bg-cyan-600 text-white rounded-xl text-xs flex items-center gap-1.5 transition active:scale-95 shadow">
-        <i class="ph-bold ph-crosshair text-sm"></i>
-        <span id="i18nMyPos" class="hidden md:inline">Ma Position</span>
+        <i class="ph-bold ph-crosshair text-sm" aria-hidden="true"></i>
+        <span data-i18n="myPos" class="hidden md:inline"></span>
       </button>
 
       <!-- Sélecteur de Langue (Switch FR / EN) -->
-      <div class="flex items-center bg-gray-900/80 p-0.5 rounded-xl border border-gray-700/70" role="group" aria-label="Language Selector">
-        <button id="langFR" title="Français" 
-                class="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
-          <span class="text-sm">🇫🇷</span>
+      <div class="flex items-center bg-gray-900/80 p-0.5 rounded-xl border border-gray-700/70" role="group" data-i18n-attr="aria-label:langGroup">
+        <button id="langFR" type="button" title="Français" aria-label="Français" aria-pressed="true" lang="fr">
+          <span class="text-sm" aria-hidden="true">🇫🇷</span>
           <span class="text-[10px] hidden sm:inline">FR</span>
         </button>
-        <button id="langEN" title="English" 
-                class="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition text-gray-400 hover:text-white">
-          <span class="text-sm">🇬🇧</span>
+        <button id="langEN" type="button" title="English" aria-label="English" aria-pressed="false" lang="en">
+          <span class="text-sm" aria-hidden="true">🇬🇧</span>
           <span class="text-[10px] hidden sm:inline">EN</span>
         </button>
       </div>
 
       <!-- Bouton Dépôt GitHub -->
-      <a href="https://github.com/j-catania/lookup" target="_blank" rel="noopener noreferrer" 
-         title="Code source sur GitHub"
+      <a href="https://github.com/j-catania/lookup" target="_blank" rel="noopener noreferrer"
+         data-i18n-attr="title:githubTitle;aria-label:githubTitle"
          class="p-2 sm:px-2.5 sm:py-1.5 bg-gray-900/90 hover:bg-gray-800 text-gray-300 hover:text-white rounded-xl text-xs flex items-center gap-1.5 border border-gray-700/80 transition active:scale-95 shadow">
-        <i class="ph-bold ph-github-logo text-base sm:text-lg"></i>
+        <i class="ph-bold ph-github-logo text-base sm:text-lg" aria-hidden="true"></i>
         <span class="text-[11px] font-medium hidden lg:inline">GitHub</span>
       </a>
 
       <!-- Bouton Toggle Menu Mobile / Desktop -->
-      <button id="hudToggleBtn" title="Basculer le panneau de contrôle"
+      <button id="hudToggleBtn" type="button" aria-controls="mainHUD" aria-expanded="true"
+              data-i18n-attr="title:togglePanel;aria-label:togglePanel"
               class="p-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-sm transition active:scale-95 border border-gray-700">
-        <i id="hudToggleIcon" class="ph-bold ph-sliders text-base"></i>
+        <i class="ph-bold ph-sliders text-base" aria-hidden="true"></i>
       </button>
     </div>
   </header>
 
   <!-- Panneau Latéral Gauche : Contrôle des Couches & Filtres (Tiroir Responsive) -->
-  <aside id="mainHUD" class="fixed md:absolute top-0 md:top-20 left-0 md:left-4 z-30 w-80 max-w-[85vw] h-full md:h-auto md:max-h-[calc(100vh-6.5rem)] overflow-y-auto hud-backdrop border-r md:border border-gray-800 p-4 md:rounded-3xl shadow-2xl space-y-4 transition-transform duration-300 ease-out transform -translate-x-full md:translate-x-0">
-    
-    <!-- En-tête HUD Mobile -->
+  <aside id="mainHUD" data-i18n-attr="aria-label:layersDetected"
+         class="fixed md:absolute top-0 md:top-20 left-0 md:left-4 z-30 w-80 max-w-[85vw] h-full md:h-auto md:max-h-[calc(100vh-6.5rem)] overflow-y-auto hud-backdrop border-r md:border border-gray-800 p-4 md:rounded-3xl shadow-2xl space-y-4 transition-transform duration-300 ease-out transform -translate-x-full md:translate-x-0">
+
+    <!-- En-tête HUD -->
     <div class="flex items-center justify-between pb-2 border-b border-gray-800/80">
       <div class="flex items-center gap-1.5">
-        <i class="ph-bold ph-stack text-cyan-400"></i>
-        <span id="i18nLayersDetected" class="text-xs font-semibold uppercase text-gray-300 tracking-wider">Calques Détectés</span>
+        <i class="ph-bold ph-stack text-cyan-400" aria-hidden="true"></i>
+        <span data-i18n="layersDetected" class="text-xs font-semibold uppercase text-gray-300 tracking-wider"></span>
       </div>
       <div class="flex items-center gap-2">
         <span id="totalVisibleCounter" class="text-xs font-bold text-cyan-400 mono-num">0</span>
         <!-- Bouton fermer sur mobile -->
-        <button id="closeHudMobileBtn" class="md:hidden text-gray-400 hover:text-white p-1 rounded-lg">
-          <i class="ph-bold ph-x text-base"></i>
+        <button id="closeHudMobileBtn" type="button" data-i18n-attr="aria-label:closePanel" class="md:hidden text-gray-400 hover:text-white p-1 rounded-lg">
+          <i class="ph-bold ph-x text-base" aria-hidden="true"></i>
         </button>
       </div>
     </div>
@@ -157,31 +188,31 @@
       <div class="flex items-center justify-between">
         <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-emerald-300">
           <input type="checkbox" id="layerSatellites" checked class="accent-emerald-500 w-4 h-4 rounded">
-          <i class="ph-bold ph-broadcast text-emerald-400"></i>
-          <span id="i18nSatLayer">Satellites Actifs</span>
+          <i class="ph-bold ph-broadcast text-emerald-400" aria-hidden="true"></i>
+          <span data-i18n="satLayer"></span>
         </label>
         <span id="satCountBadge" class="text-[10px] mono-num px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800/60">0</span>
       </div>
-      <select id="satGroupSelect" class="w-full bg-gray-950 text-[11px] text-gray-300 border border-gray-700/80 rounded-xl px-2 py-1.5 focus:border-emerald-500 focus:outline-none">
-        <option value="stations" id="optStations">Stations Spatiales (ISS, Tiangong...)</option>
-        <option value="weather" id="optWeather">Météo & Climat (NOAA, MetOp)</option>
-        <option value="gps-ops" id="optGPS">Constellations GPS & Nav</option>
-        <option value="starlink" id="optStarlink">Starlink (Constellation)</option>
-        <option value="active" id="optActive">Tous les satellites actifs (~2 000+)</option>
+      <select id="satGroupSelect" data-i18n-attr="aria-label:satGroupLabel" class="w-full bg-gray-950 text-[11px] text-gray-300 border border-gray-700/80 rounded-xl px-2 py-1.5 focus:border-emerald-500 focus:outline-none">
+        <option value="stations" data-i18n="optStations"></option>
+        <option value="weather" data-i18n="optWeather"></option>
+        <option value="gps-ops" data-i18n="optGps"></option>
+        <option value="starlink" data-i18n="optStarlink"></option>
+        <option value="active" data-i18n="optActive"></option>
       </select>
     </div>
 
-    <!-- 2. Couche Débris Spatiaux & Fusées -->
+    <!-- 2. Couche Débris Spatiaux -->
     <div class="space-y-2 bg-gray-900/50 p-2.5 rounded-2xl border border-gray-800/80">
       <div class="flex items-center justify-between">
         <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-red-400">
           <input type="checkbox" id="layerDebris" checked class="accent-red-500 w-4 h-4 rounded">
-          <i class="ph-bold ph-warning-octagon text-red-400"></i>
-          <span id="i18nDebrisLayer">Débris & Étages Fusées</span>
+          <i class="ph-bold ph-warning-octagon text-red-400" aria-hidden="true"></i>
+          <span data-i18n="debrisLayer"></span>
         </label>
         <span id="debrisCountBadge" class="text-[10px] mono-num px-1.5 py-0.5 rounded bg-red-950 text-red-400 border border-red-800/60">0</span>
       </div>
-      <p id="i18nDebrisDesc" class="text-[10px] text-gray-400">Corps de fusées et fragments orbitaux historiques en orbite basse.</p>
+      <p data-i18n="debrisDesc" class="text-[10px] text-gray-400"></p>
     </div>
 
     <!-- 3. Couche Trafic Aérien -->
@@ -189,76 +220,82 @@
       <div class="flex items-center justify-between">
         <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-amber-300">
           <input type="checkbox" id="layerAviation" checked class="accent-amber-500 w-4 h-4 rounded">
-          <i class="ph-bold ph-airplane-tilt text-amber-400"></i>
-          <span id="i18nAviationLayer">Trafic Aérien (ADS-B)</span>
+          <i class="ph-bold ph-airplane-tilt text-amber-400" aria-hidden="true"></i>
+          <span id="aviationTitle"></span>
         </label>
         <span id="aviationCountBadge" class="text-[10px] mono-num px-1.5 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800/60">0</span>
       </div>
-      <div class="flex items-center justify-between text-[11px] text-gray-400">
-        <span id="i18nAviationDesc">Vols civils & long-courriers</span>
-        <button id="refreshPlanesBtn" title="Actualiser OpenSky" class="hover:text-amber-300 p-1">
-          <i class="ph ph-arrows-clockwise text-xs"></i>
+      <div class="flex items-center justify-between gap-2 text-[11px] text-gray-400">
+        <span id="aviationDesc" class="text-[10px]"></span>
+        <span id="aviationSimBadge" data-i18n="simBadge" class="hidden shrink-0 text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/70"></span>
+        <button id="refreshPlanesBtn" type="button" data-i18n-attr="title:refreshTitle;aria-label:refreshTitle" class="hidden hover:text-amber-300 p-1">
+          <i class="ph ph-arrows-clockwise text-xs" aria-hidden="true"></i>
         </button>
       </div>
     </div>
 
-    <!-- 4. Couche Ballons Stratosphériques -->
+    <!-- 4. Couche Radiosondes & Ballons -->
     <div class="space-y-2 bg-gray-900/50 p-2.5 rounded-2xl border border-gray-800/80">
       <div class="flex items-center justify-between">
         <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-fuchsia-300">
           <input type="checkbox" id="layerBalloons" checked class="accent-fuchsia-500 w-4 h-4 rounded">
-          <i class="ph-bold ph-parachute text-fuchsia-400"></i>
-          <span id="i18nBalloonsLayer">Ballons Stratosphériques</span>
+          <i class="ph-bold ph-parachute text-fuchsia-400" aria-hidden="true"></i>
+          <span data-i18n="balloonsLayer"></span>
         </label>
         <span id="balloonCountBadge" class="text-[10px] mono-num px-1.5 py-0.5 rounded bg-fuchsia-950 text-fuchsia-400 border border-fuchsia-800/60">0</span>
       </div>
-      <p id="i18nBalloonsDesc" class="text-[10px] text-gray-400">Sondes météo & ballons haute altitude (15 km - 35 km).</p>
+      <p data-i18n="balloonsDesc" class="text-[10px] text-gray-400"></p>
     </div>
 
-    <!-- 5. Couche Astéroïdes Géocroiseurs (NEO) -->
+    <!-- 5. Passages d'astéroïdes proches (NEO) : liste, pas de position sur le globe -->
     <div class="space-y-2 bg-gray-900/50 p-2.5 rounded-2xl border border-gray-800/80">
       <div class="flex items-center justify-between">
         <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-purple-300">
           <input type="checkbox" id="layerAsteroids" checked class="accent-purple-500 w-4 h-4 rounded">
-          <i class="ph-bold ph-meteor text-purple-400"></i>
-          <span id="i18nAsteroidsLayer">Astéroïdes Proches (NEO)</span>
+          <i class="ph-bold ph-meteor text-purple-400" aria-hidden="true"></i>
+          <span data-i18n="asteroidsLayer"></span>
         </label>
         <span id="neoCountBadge" class="text-[10px] mono-num px-1.5 py-0.5 rounded bg-purple-950 text-purple-400 border border-purple-800/60">0</span>
       </div>
-      <p id="i18nAsteroidsDesc" class="text-[10px] text-gray-400">Trajectoires et passages d'astéroïdes suivis par la NASA/CNEOS.</p>
+      <div id="neoPanel" class="space-y-1.5">
+        <p data-i18n="asteroidsDesc" class="text-[10px] text-gray-400"></p>
+        <p id="neoStatus" class="text-[10px] text-gray-500"></p>
+        <ul id="neoList" data-i18n-attr="aria-label:asteroidsLayer" class="space-y-1.5"></ul>
+      </div>
     </div>
 
-    <!-- 6. Nuages Météo Temps Réel -->
+    <!-- 6. Radar de précipitations -->
     <div class="flex items-center justify-between bg-gray-900/50 p-2.5 rounded-2xl border border-gray-800/80">
       <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold text-blue-300">
         <input type="checkbox" id="layerClouds" checked class="accent-blue-500 w-4 h-4 rounded">
-        <i class="ph-bold ph-cloud text-blue-400"></i>
-        <span id="i18nCloudsLayer">Nébulosité Météo</span>
+        <i class="ph-bold ph-cloud-rain text-blue-400" aria-hidden="true"></i>
+        <span data-i18n="cloudsLayer"></span>
       </label>
       <span class="text-[10px] text-blue-400 px-1.5 py-0.5 rounded bg-blue-950 border border-blue-800/60">RainViewer</span>
     </div>
 
     <!-- Statut Système & Aide -->
     <div class="pt-2 text-[10px] text-gray-400 border-t border-gray-800 flex justify-between">
-      <span id="engineStatus"><i class="ph-fill ph-circle text-emerald-500 mr-1 text-[8px]"></i><span id="i18nEngineActive">Moteur 3D actif</span></span>
-      <span id="i18nClickInspect">Clic = inspection</span>
+      <span><i class="ph-fill ph-circle text-emerald-500 mr-1 text-[8px]" aria-hidden="true"></i><span data-i18n="engineActive"></span></span>
+      <span data-i18n="clickInspect"></span>
     </div>
 
     <!-- Footer personnalisé en bas du menu avec GitHub & Crédit -->
     <div class="pt-3 border-t border-gray-800/80 text-center space-y-2">
       <div class="flex items-center justify-center">
-        <a href="https://github.com/j-catania/lookup" target="_blank" rel="noopener noreferrer" 
+        <a href="https://github.com/j-catania/lookup" target="_blank" rel="noopener noreferrer"
            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-900/80 hover:bg-gray-800 text-[11px] text-gray-300 hover:text-white border border-gray-700/70 transition">
-          <i class="ph-bold ph-github-logo text-sm"></i>
+          <i class="ph-bold ph-github-logo text-sm" aria-hidden="true"></i>
           <span>j-catania/lookup</span>
-          <i class="ph ph-arrow-square-out text-[10px] text-gray-400"></i>
+          <i class="ph ph-arrow-square-out text-[10px] text-gray-400" aria-hidden="true"></i>
         </a>
       </div>
+      <p data-i18n="dataSources" class="text-[10px] text-gray-500"></p>
       <p class="text-[11px] text-gray-400 flex items-center justify-center gap-1">
-        <span id="i18nMadeWith">made with</span>
-        <span class="text-rose-500 animate-pulse text-xs">❤️</span>
+        <span data-i18n="madeWith"></span>
+        <span class="text-rose-500 animate-pulse text-xs" aria-hidden="true">❤️</span>
         <span>by</span>
-        <a href="https://jcatania.io" target="_blank" rel="noopener noreferrer" 
+        <a href="https://jcatania.io" target="_blank" rel="noopener noreferrer"
            class="text-cyan-400 hover:text-cyan-300 font-medium underline underline-offset-2 transition">
           j-catania
         </a>
@@ -267,101 +304,154 @@
   </aside>
 
   <!-- Panneau Télémétrie / Détails (Responsive Bottom / Right) -->
-  <section id="telemetryCard" class="absolute bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-20 sm:w-96 hud-backdrop border border-gray-800 p-4 rounded-3xl shadow-2xl transition-all duration-300 hidden">
+  <section id="telemetryCard" data-i18n-attr="aria-label:telemetryLabel"
+           class="absolute bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-20 sm:w-96 hud-backdrop border border-gray-800 p-4 rounded-3xl shadow-2xl transition-all duration-300 hidden">
     <!-- Header Carte -->
     <div class="flex items-start justify-between pb-3 border-b border-gray-800">
       <div class="flex items-center gap-2.5">
-        <div id="objTypeIcon" class="w-8 h-8 rounded-xl bg-gray-800 text-gray-300 flex items-center justify-center text-lg">
+        <div id="objTypeIcon" class="w-8 h-8 rounded-xl bg-gray-800 text-gray-300 flex items-center justify-center text-lg" aria-hidden="true">
           <i class="ph-bold ph-circle"></i>
         </div>
         <div>
-          <span id="objCategory" class="text-[10px] font-bold tracking-widest uppercase text-cyan-400">SATELLITE</span>
-          <h3 id="objTitle" class="text-sm font-bold text-white truncate max-w-[210px]">ISS (ZARYA)</h3>
+          <span id="objCategory" class="text-[10px] font-bold tracking-widest uppercase text-cyan-400"></span>
+          <h3 id="objTitle" class="text-sm font-bold text-white truncate max-w-[210px]"></h3>
         </div>
       </div>
-      <button id="closeTelemetryBtn" class="text-gray-400 hover:text-white p-1 rounded-lg">
-        <i class="ph-bold ph-x text-sm"></i>
+      <button id="closeTelemetryBtn" type="button" data-i18n-attr="aria-label:closeTelemetry;title:closeTelemetry" class="text-gray-400 hover:text-white p-1 rounded-lg">
+        <i class="ph-bold ph-x text-sm" aria-hidden="true"></i>
       </button>
     </div>
 
     <!-- Grille de Télémétrie -->
     <div class="grid grid-cols-2 gap-2 my-3 text-xs">
       <div class="bg-gray-900/60 p-2 rounded-xl border border-gray-800/80">
-        <span id="i18nTelLat" class="text-[10px] text-gray-400 block mb-0.5">Latitude</span>
+        <span data-i18n="telLat" class="text-[10px] text-gray-400 block mb-0.5"></span>
         <span id="telLat" class="mono-num font-semibold text-white">--</span>
       </div>
       <div class="bg-gray-900/60 p-2 rounded-xl border border-gray-800/80">
-        <span id="i18nTelLon" class="text-[10px] text-gray-400 block mb-0.5">Longitude</span>
+        <span data-i18n="telLon" class="text-[10px] text-gray-400 block mb-0.5"></span>
         <span id="telLon" class="mono-num font-semibold text-white">--</span>
       </div>
       <div class="bg-gray-900/60 p-2 rounded-xl border border-gray-800/80">
-        <span id="i18nTelAlt" class="text-[10px] text-gray-400 block mb-0.5">Altitude</span>
+        <span data-i18n="telAlt" class="text-[10px] text-gray-400 block mb-0.5"></span>
         <span id="telAlt" class="mono-num font-semibold text-cyan-400">--</span>
       </div>
       <div class="bg-gray-900/60 p-2 rounded-xl border border-gray-800/80">
-        <span id="i18nTelSpeed" class="text-[10px] text-gray-400 block mb-0.5">Vitesse</span>
+        <span data-i18n="telSpeed" class="text-[10px] text-gray-400 block mb-0.5"></span>
         <span id="telSpeed" class="mono-num font-semibold text-emerald-400">--</span>
       </div>
     </div>
 
     <!-- Métadonnées Supplémentaires -->
     <div class="bg-gray-900/40 p-2.5 rounded-xl border border-gray-800/80 text-[11px] space-y-1 mb-3">
-      <div class="flex justify-between">
-        <span id="i18nTelOrigin" class="text-gray-400">Origine / Opérateur :</span>
-        <span id="telOrigin" class="text-gray-200 font-medium">International</span>
+      <div class="flex justify-between gap-2">
+        <span data-i18n="telOrigin" class="text-gray-400"></span>
+        <span id="telOrigin" class="text-gray-200 font-medium text-right"></span>
       </div>
-      <div class="flex justify-between">
-        <span id="i18nTelExtra" class="text-gray-400">Détails / Cap :</span>
-        <span id="telExtra" class="text-gray-200 mono-num">--</span>
+      <div class="flex justify-between gap-2">
+        <span data-i18n="telExtra" class="text-gray-400"></span>
+        <span id="telExtra" class="text-gray-200 mono-num text-right">--</span>
       </div>
     </div>
 
     <!-- Actions -->
     <div class="flex gap-2">
-      <button id="trackObjectBtn" class="flex-1 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow transition active:scale-95">
-        <i class="ph-bold ph-crosshair-simple"></i>
-        <span id="i18nTrackCamera">Suivre la caméra</span>
+      <button id="trackObjectBtn" type="button" class="flex-1 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow transition active:scale-95">
+        <i class="ph-bold ph-crosshair-simple" aria-hidden="true"></i>
+        <span data-i18n="trackCamera"></span>
       </button>
-      <button id="closeFocusBtn" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-xl text-xs transition active:scale-95">
-        <span id="i18nGlobalView">Vue Globale</span>
+      <button id="closeFocusBtn" type="button" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-xl text-xs transition active:scale-95">
+        <span data-i18n="globalView"></span>
       </button>
     </div>
   </section>
 
   <!-- Notification Toast -->
-  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-gray-950/95 text-white text-xs px-4 py-2.5 rounded-2xl border border-gray-700 shadow-2xl opacity-0 transition-opacity pointer-events-none text-center">
-    Message
-  </div>
+  <div id="toast" role="status" aria-live="polite" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-gray-950/95 text-white text-xs px-4 py-2.5 rounded-2xl border border-gray-700 shadow-2xl opacity-0 transition-opacity pointer-events-none text-center max-w-[90vw]"></div>
 
   <script>
+    'use strict';
+
+    // -------------------------------------------------------------
+    // CONFIGURATION
+    // -------------------------------------------------------------
+    const CONFIG = {
+      celestrakUrl: (group) => `https://celestrak.org/NORAD/elements/gp.php?GROUP=${encodeURIComponent(group)}&FORMAT=tle`,
+      debrisGroups: ['fengyun-1c-debris', 'cosmos-2251-debris', 'iridium-33-debris'],
+      // CelesTrak demande de ne pas retélécharger un même jeu plus d'une fois toutes les 2 h
+      tleTtlMs: 2 * 60 * 60 * 1000,
+      tleStaleWarnMs: 3 * 24 * 60 * 60 * 1000,
+      sondehubUrl: 'https://api.v2.sondehub.org/sondes?last=3600',
+      balloonRefreshMs: 5 * 60 * 1000,
+      balloonMaxAgeMs: 15 * 60 * 1000,
+      balloonMinAltM: 1000,
+      neoUrl: (start, end) => `https://api.nasa.gov/neo/rest/v1/feed?start_date=${start}&end_date=${end}&api_key=DEMO_KEY`,
+      neoTtlMs: 6 * 60 * 60 * 1000,
+      neoMaxRows: 6,
+      rainviewerUrl: 'https://api.rainviewer.com/public/weather-maps.json',
+      weatherRefreshMs: 10 * 60 * 1000,
+      // Aucun flux ADS-B public testé n'est utilisable depuis un navigateur (CORS refusé ou clé requise).
+      // Renseigner ici un endpoint compatible readsb "v2/point" avec CORS (ex. un proxy perso) pour activer
+      // les vrais vols : "https://proxy.example/v2/point/{lat}/{lon}/{nm}". Vide = simulation signalée.
+      liveAircraftUrl: '',
+      aircraftRefreshMs: 60 * 1000,
+      aircraftManualCooldownMs: 10 * 1000,
+      aircraftMaxLive: 1500,
+      simulatedAircraftCount: 55,
+      simulatedAircraftTtlMs: 20 * 60 * 1000,
+      fetchTimeoutMs: 20000,
+      searchDebounceMs: 150
+    };
+
     // -------------------------------------------------------------
     // GESTION DU MULTILINGUE (FRANÇAIS / ANGLAIS)
     // -------------------------------------------------------------
     const i18n = {
       fr: {
+        title: "Look Up — Surveillance Aérienne & Spatiale 3D",
         subtitle: "Surveillance Aérienne & Spatiale",
-        searchPlaceholder: "Rechercher (ISS, Starlink, Air France...)",
+        searchPlaceholder: "Rechercher (ISS, Starlink, NORAD...)",
+        searchLabel: "Rechercher un objet (Entrée pour le suivre)",
         myPos: "Ma Position",
+        myPosTitle: "Recentrer sur ma position",
+        githubTitle: "Code source sur GitHub",
+        togglePanel: "Basculer le panneau de contrôle",
+        closePanel: "Fermer le panneau",
+        langGroup: "Langue",
         layersDetected: "Calques Détectés",
         objectsUnit: "objets",
         satLayer: "Satellites Actifs",
+        satGroupLabel: "Groupe de satellites",
         optStations: "Stations Spatiales (ISS, Tiangong...)",
         optWeather: "Météo & Climat (NOAA, MetOp)",
-        optGPS: "Constellations GPS & Nav",
+        optGps: "Constellations GPS & Nav",
         optStarlink: "Starlink (Constellation)",
-        optActive: "Tous les satellites actifs (~2 000+)",
-        debrisLayer: "Débris & Étages Fusées",
-        debrisDesc: "Corps de fusées et fragments orbitaux historiques en orbite basse.",
-        aviationLayer: "Trafic Aérien (ADS-B)",
-        aviationDesc: "Vols civils & long-courriers",
-        balloonsLayer: "Ballons Stratosphériques",
-        balloonsDesc: "Sondes météo & ballons haute altitude (15 km - 35 km).",
-        asteroidsLayer: "Astéroïdes Proches (NEO)",
-        asteroidsDesc: "Trajectoires et passages d'astéroïdes suivis par la NASA/CNEOS.",
-        cloudsLayer: "Nébulosité Météo",
+        optActive: "Tous les satellites actifs",
+        debrisLayer: "Débris Spatiaux",
+        debrisDesc: "Fragments catalogués de Fengyun-1C, Cosmos-2251 et Iridium-33 (CelesTrak).",
+        aviationLayerLive: "Trafic Aérien (ADS-B)",
+        aviationLayerSim: "Trafic Aérien (simulé)",
+        aviationDescLive: "Vols en cours autour de la vue (rayon 250 NM)",
+        aviationDescSim: "Aucun flux ADS-B public n'est accessible depuis un navigateur : vols fictifs.",
+        simBadge: "SIMULATION",
+        refreshTitle: "Actualiser le trafic aérien",
+        balloonsLayer: "Radiosondes & Ballons",
+        balloonsDesc: "Sondes météo et ballons en vol, positions SondeHub.",
+        asteroidsLayer: "Passages d'Astéroïdes (NEO)",
+        asteroidsDesc: "Approches les plus proches des 7 prochains jours (NASA NeoWs). Leur position n'est pas affichée sur le globe.",
+        neoLoading: "Chargement...",
+        neoEmpty: "Aucun passage disponible.",
+        neoError: "Données NASA indisponibles (limite de requêtes possible).",
+        neoHazard: "Potentiellement dangereux",
+        neoDetails: "{size} m · {speed} km/s",
+        neoWhen: "{when} UTC",
+        cloudsLayer: "Radar de Précipitations",
         engineActive: "Moteur 3D actif",
         clickInspect: "Clic = inspection",
         madeWith: "made with",
+        dataSources: "Données : CelesTrak · SondeHub · NASA NeoWs · RainViewer · imagerie Esri",
+        telemetryLabel: "Détails de l'objet sélectionné",
+        closeTelemetry: "Fermer les détails",
         telLat: "Latitude",
         telLon: "Longitude",
         telAlt: "Altitude",
@@ -370,45 +460,81 @@
         telExtra: "Détails / Cap :",
         trackCamera: "Suivre la caméra",
         globalView: "Vue Globale",
-        toastSatsSynced: "satellites synchronisés",
-        toastFlightRefresh: "Actualisation des vols civils...",
+        youAreHere: "VOUS ÊTES ICI",
+        webglError: "WebGL est requis pour afficher le globe 3D.",
+        toastSatsSynced: "{n} satellites synchronisés",
+        toastDebrisSynced: "{n} débris synchronisés",
+        toastSatError: "Satellites indisponibles (CelesTrak injoignable)",
+        toastDebrisError: "Débris indisponibles (CelesTrak injoignable)",
+        toastStale: "Données en cache vieilles de {age} : positions possiblement imprécises",
+        toastBalloonsError: "Radiosondes indisponibles (SondeHub injoignable)",
+        toastWeatherError: "Radar de précipitations indisponible",
+        toastAircraftError: "Trafic aérien indisponible",
+        toastFlightRefresh: "Actualisation du trafic aérien...",
         toastLocAvailable: "Votre position a été géolocalisée",
         toastLocBlocked: "Position non disponible ou bloquée",
-        toastLockCamera: "Verrouillage caméra sur :",
+        toastLockCamera: "Verrouillage caméra sur : {name}",
+        toastNoMatch: "Aucun objet ne correspond",
+        ageHours: "{n} h",
+        ageDays: "{n} j",
         catSat: "SATELLITE ACTIF",
         catDebris: "DÉBRIS SPATIAL",
         catAircraft: "AVIATION CIVILE",
-        catBalloon: "BALLON STRATOSPHÉRIQUE",
-        catAsteroid: "ASTÉROÏDE GÉOCROISEUR (NEO)",
-        debrisOrigin: "Débris Non Contrôlé",
-        debrisExtra: "Risque de collision suivi NORAD",
-        balloonOrigin: "Service Météorologique",
-        asteroidOrigin: "Ceinture d'Astéroïdes / NASA CNEOS"
+        catAircraftSim: "AVION SIMULÉ",
+        catBalloon: "RADIOSONDE / BALLON",
+        satOrigin: "Orbite terrestre · CelesTrak",
+        debrisOrigin: "Débris catalogué · CelesTrak",
+        satExtra: "NORAD {id} · SGP4",
+        debrisExtra: "NORAD {id} · SGP4",
+        aircraftExtra: "Cap {hdg}° | ADS-B",
+        aircraftSimExtra: "Cap {hdg}° | simulé",
+        balloonExtra: "{dir} {v} m/s | {serial}"
       },
       en: {
+        title: "Look Up — Aerial & Orbital Tracking 3D",
         subtitle: "Aerial & Orbital Tracking 3D",
-        searchPlaceholder: "Search (ISS, Starlink, United, NEO...)",
+        searchPlaceholder: "Search (ISS, Starlink, NORAD...)",
+        searchLabel: "Search an object (Enter to follow it)",
         myPos: "My Location",
+        myPosTitle: "Recenter on my location",
+        githubTitle: "Source code on GitHub",
+        togglePanel: "Toggle control panel",
+        closePanel: "Close panel",
+        langGroup: "Language",
         layersDetected: "Detected Layers",
         objectsUnit: "objects",
         satLayer: "Active Satellites",
+        satGroupLabel: "Satellite group",
         optStations: "Space Stations (ISS, Tiangong...)",
         optWeather: "Weather & Climate (NOAA, MetOp)",
-        optGPS: "GPS & Nav Constellations",
+        optGps: "GPS & Nav Constellations",
         optStarlink: "Starlink (Constellation)",
-        optActive: "All Active Satellites (~2,000+)",
-        debrisLayer: "Space Debris & Rocket Stages",
-        debrisDesc: "Historical rocket bodies & orbital fragments in low Earth orbit.",
-        aviationLayer: "Air Traffic (ADS-B)",
-        aviationDesc: "Commercial & long-haul flights",
-        balloonsLayer: "Stratospheric Balloons",
-        balloonsDesc: "Weather sondes & high-altitude balloons (15 km - 35 km).",
-        asteroidsLayer: "Near-Earth Asteroids (NEO)",
-        asteroidsDesc: "Asteroid trajectories and flybys tracked by NASA/CNEOS.",
-        cloudsLayer: "Weather Cloud Cover",
+        optActive: "All Active Satellites",
+        debrisLayer: "Space Debris",
+        debrisDesc: "Catalogued fragments from Fengyun-1C, Cosmos-2251 and Iridium-33 (CelesTrak).",
+        aviationLayerLive: "Air Traffic (ADS-B)",
+        aviationLayerSim: "Air Traffic (simulated)",
+        aviationDescLive: "Flights around the current view (250 NM radius)",
+        aviationDescSim: "No public ADS-B feed is reachable from a browser: fictitious flights.",
+        simBadge: "SIMULATION",
+        refreshTitle: "Refresh air traffic",
+        balloonsLayer: "Radiosondes & Balloons",
+        balloonsDesc: "Weather sondes and balloons in flight, positions from SondeHub.",
+        asteroidsLayer: "Asteroid Flybys (NEO)",
+        asteroidsDesc: "Closest approaches over the next 7 days (NASA NeoWs). Their position is not shown on the globe.",
+        neoLoading: "Loading...",
+        neoEmpty: "No flyby available.",
+        neoError: "NASA data unavailable (rate limit possible).",
+        neoHazard: "Potentially hazardous",
+        neoDetails: "{size} m · {speed} km/s",
+        neoWhen: "{when} UTC",
+        cloudsLayer: "Precipitation Radar",
         engineActive: "3D Engine Active",
         clickInspect: "Click = inspect",
         madeWith: "made with",
+        dataSources: "Data: CelesTrak · SondeHub · NASA NeoWs · RainViewer · Esri imagery",
+        telemetryLabel: "Selected object details",
+        closeTelemetry: "Close details",
         telLat: "Latitude",
         telLon: "Longitude",
         telAlt: "Altitude",
@@ -417,213 +543,299 @@
         telExtra: "Details / Heading:",
         trackCamera: "Track Camera",
         globalView: "Global View",
-        toastSatsSynced: "satellites synced",
-        toastFlightRefresh: "Updating commercial flights...",
+        youAreHere: "YOU ARE HERE",
+        webglError: "WebGL is required to display the 3D globe.",
+        toastSatsSynced: "{n} satellites synced",
+        toastDebrisSynced: "{n} debris objects synced",
+        toastSatError: "Satellites unavailable (CelesTrak unreachable)",
+        toastDebrisError: "Debris unavailable (CelesTrak unreachable)",
+        toastStale: "Cached data is {age} old: positions may be inaccurate",
+        toastBalloonsError: "Radiosondes unavailable (SondeHub unreachable)",
+        toastWeatherError: "Precipitation radar unavailable",
+        toastAircraftError: "Air traffic unavailable",
+        toastFlightRefresh: "Updating air traffic...",
         toastLocAvailable: "Your location was acquired",
         toastLocBlocked: "Location not available or denied",
-        toastLockCamera: "Camera locked onto:",
+        toastLockCamera: "Camera locked onto: {name}",
+        toastNoMatch: "No matching object",
+        ageHours: "{n} h",
+        ageDays: "{n} d",
         catSat: "ACTIVE SATELLITE",
         catDebris: "SPACE DEBRIS",
         catAircraft: "COMMERCIAL AIRCRAFT",
-        catBalloon: "STRATOSPHERIC BALLOON",
-        catAsteroid: "NEAR-EARTH ASTEROID (NEO)",
-        debrisOrigin: "Uncontrolled Debris",
-        debrisExtra: "Tracked collision risk NORAD",
-        balloonOrigin: "Meteorological Service",
-        asteroidOrigin: "Asteroid Belt / NASA CNEOS"
+        catAircraftSim: "SIMULATED AIRCRAFT",
+        catBalloon: "RADIOSONDE / BALLOON",
+        satOrigin: "Earth orbit · CelesTrak",
+        debrisOrigin: "Catalogued debris · CelesTrak",
+        satExtra: "NORAD {id} · SGP4",
+        debrisExtra: "NORAD {id} · SGP4",
+        aircraftExtra: "HDG {hdg}° | ADS-B",
+        aircraftSimExtra: "HDG {hdg}° | simulated",
+        balloonExtra: "{dir} {v} m/s | {serial}"
       }
     };
 
-    let currentLang = localStorage.getItem('lookup_lang') || 'fr';
+    const store = {
+      get(key) { try { return localStorage.getItem(key); } catch (e) { return null; } },
+      set(key, value) { try { localStorage.setItem(key, value); return true; } catch (e) { return false; } }
+    };
+
+    let currentLang = store.get('lookup_lang') === 'en' ? 'en' : 'fr';
+
+    function tr(key, params) {
+      let text = i18n[currentLang][key] ?? i18n.fr[key] ?? key;
+      if (params) {
+        for (const [name, value] of Object.entries(params)) {
+          text = text.replaceAll(`{${name}}`, value);
+        }
+      }
+      return text;
+    }
+
+    function applyStaticI18n() {
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        el.textContent = tr(el.dataset.i18n);
+      });
+      document.querySelectorAll('[data-i18n-attr]').forEach((el) => {
+        el.dataset.i18nAttr.split(';').forEach((pair) => {
+          const [attr, key] = pair.split(':');
+          el.setAttribute(attr, tr(key));
+        });
+      });
+    }
+
+    const LANG_BTN_ACTIVE = 'flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40';
+    const LANG_BTN_INACTIVE = 'flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition text-gray-400 hover:text-white border border-transparent';
 
     function setLanguage(lang) {
       currentLang = lang;
-      localStorage.setItem('lookup_lang', lang);
-      const t = i18n[lang];
+      store.set('lookup_lang', lang);
+      document.documentElement.lang = lang;
+      document.title = tr('title');
 
-      // Mise à jour visuelle des boutons du commutateur de langue
-      const btnFR = document.getElementById('langFR');
-      const btnEN = document.getElementById('langEN');
-      if (lang === 'fr') {
-        btnFR.className = "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40";
-        btnEN.className = "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition text-gray-400 hover:text-white";
-        document.documentElement.lang = 'fr';
-      } else {
-        btnEN.className = "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40";
-        btnFR.className = "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition text-gray-400 hover:text-white";
-        document.documentElement.lang = 'en';
-      }
+      [['fr', 'langFR'], ['en', 'langEN']].forEach(([code, id]) => {
+        const btn = document.getElementById(id);
+        btn.className = code === lang ? LANG_BTN_ACTIVE : LANG_BTN_INACTIVE;
+        btn.setAttribute('aria-pressed', String(code === lang));
+      });
 
-      // Éléments d'interface
-      document.getElementById('i18nSubtitle').textContent = t.subtitle;
-      document.getElementById('globalSearch').placeholder = t.searchPlaceholder;
-      document.getElementById('i18nMyPos').textContent = t.myPos;
-      document.getElementById('i18nLayersDetected').textContent = t.layersDetected;
-      document.getElementById('i18nSatLayer').textContent = t.satLayer;
-      document.getElementById('optStations').textContent = t.optStations;
-      document.getElementById('optWeather').textContent = t.optWeather;
-      document.getElementById('optGPS').textContent = t.optGPS;
-      document.getElementById('optStarlink').textContent = t.optStarlink;
-      document.getElementById('optActive').textContent = t.optActive;
-      document.getElementById('i18nDebrisLayer').textContent = t.debrisLayer;
-      document.getElementById('i18nDebrisDesc').textContent = t.debrisDesc;
-      document.getElementById('i18nAviationLayer').textContent = t.aviationLayer;
-      document.getElementById('i18nAviationDesc').textContent = t.aviationDesc;
-      document.getElementById('i18nBalloonsLayer').textContent = t.balloonsLayer;
-      document.getElementById('i18nBalloonsDesc').textContent = t.balloonsDesc;
-      document.getElementById('i18nAsteroidsLayer').textContent = t.asteroidsLayer;
-      document.getElementById('i18nAsteroidsDesc').textContent = t.asteroidsDesc;
-      document.getElementById('i18nCloudsLayer').textContent = t.cloudsLayer;
-      document.getElementById('i18nEngineActive').textContent = t.engineActive;
-      document.getElementById('i18nClickInspect').textContent = t.clickInspect;
-      document.getElementById('i18nMadeWith').textContent = t.madeWith;
-      document.getElementById('i18nTelLat').textContent = t.telLat;
-      document.getElementById('i18nTelLon').textContent = t.telLon;
-      document.getElementById('i18nTelAlt').textContent = t.telAlt;
-      document.getElementById('i18nTelSpeed').textContent = t.telSpeed;
-      document.getElementById('i18nTelOrigin').textContent = t.telOrigin;
-      document.getElementById('i18nTelExtra').textContent = t.telExtra;
-      document.getElementById('i18nTrackCamera').textContent = t.trackCamera;
-      document.getElementById('i18nGlobalView').textContent = t.globalView;
-
-      // Actualiser le compteur et la télémétrie si affichée
+      applyStaticI18n();
+      updateAviationModeUi();
+      renderNeoList();
+      if (userEntity) userEntity.label.text = tr('youAreHere');
       updateVisibility();
-      if (state.selectedObject) {
-        updateTelemetryCard(state.selectedObject);
-      }
+      if (state.selectedObject) updateTelemetryCard(state.selectedObject);
     }
 
     document.getElementById('langFR').addEventListener('click', () => setLanguage('fr'));
     document.getElementById('langEN').addEventListener('click', () => setLanguage('en'));
 
     // -------------------------------------------------------------
+    // UTILITAIRES (cache, formats, géodésie)
+    // -------------------------------------------------------------
+    function readCache(key) {
+      const raw = store.get('lookup_cache_' + key);
+      if (!raw) return null;
+      try {
+        const entry = JSON.parse(raw);
+        return entry && typeof entry.t === 'number' && typeof entry.v === 'string' ? entry : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function writeCache(key, value) {
+      store.set('lookup_cache_' + key, JSON.stringify({ t: Date.now(), v: value }));
+    }
+
+    // Réseau d'abord si le cache a expiré ; en cas d'échec, retombe sur le cache (même ancien).
+    async function fetchTextCached(url, cacheKey, ttlMs, validate) {
+      const cached = readCache(cacheKey);
+      const now = Date.now();
+      if (cached && now - cached.t < ttlMs) {
+        return { text: cached.v, stale: false, ageMs: now - cached.t };
+      }
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(CONFIG.fetchTimeoutMs) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        if (validate && !validate(text)) throw new Error('Invalid payload');
+        writeCache(cacheKey, text);
+        return { text, stale: false, ageMs: 0 };
+      } catch (err) {
+        if (cached) return { text: cached.v, stale: true, ageMs: now - cached.t };
+        throw err;
+      }
+    }
+
+    function formatAge(ms) {
+      const hours = Math.round(ms / 3600000);
+      return hours >= 48 ? tr('ageDays', { n: Math.round(hours / 24) }) : tr('ageHours', { n: Math.max(hours, 1) });
+    }
+
+    function formatNumber(value, maxFractionDigits = 0) {
+      return value.toLocaleString(currentLang, { maximumFractionDigits: maxFractionDigits });
+    }
+
+    const toRad = Cesium.Math.toRadians;
+    const toDeg = Cesium.Math.toDegrees;
+    const EARTH_RADIUS_M = 6371008.8;
+
+    function bearingDeg(lat1, lon1, lat2, lon2) {
+      const p1 = toRad(lat1), p2 = toRad(lat2), dl = toRad(lon2 - lon1);
+      const y = Math.sin(dl) * Math.cos(p2);
+      const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    const badge = (id, value) => { document.getElementById(id).textContent = value; };
+
+    // -------------------------------------------------------------
     // INITIALISATION CESIUMJS (GLOBE 3D)
     // -------------------------------------------------------------
     Cesium.Ion.defaultAccessToken = '';
 
-    const viewer = new Cesium.Viewer('cesiumContainer', {
-      baseLayerPicker: false,
-      geocoder: false,
-      homeButton: false,
-      sceneModePicker: false,
-      navigationHelpButton: false,
-      animation: false,
-      timeline: false,
-      fullscreenButton: false,
-      infoBox: false,
-      selectionIndicator: false,
-      skyAtmosphere: new Cesium.SkyAtmosphere(),
-      globe: new Cesium.Globe()
-    });
+    const viewer = (() => {
+      try {
+        return new Cesium.Viewer('cesiumContainer', {
+          baseLayer: false, // évite le fond Cesium ion par défaut (inutilisable sans jeton)
+          baseLayerPicker: false,
+          geocoder: false,
+          homeButton: false,
+          sceneModePicker: false,
+          navigationHelpButton: false,
+          animation: false,
+          timeline: false,
+          fullscreenButton: false,
+          infoBox: false,
+          selectionIndicator: false,
+          creditContainer: document.getElementById('creditBar'),
+          skyAtmosphere: new Cesium.SkyAtmosphere(),
+          globe: new Cesium.Globe()
+        });
+      } catch (err) {
+        const container = document.getElementById('cesiumContainer');
+        container.className = 'flex items-center justify-center text-center p-6 text-sm text-gray-300';
+        container.textContent = tr('webglError');
+        throw err;
+      }
+    })();
 
     viewer.scene.globe.enableLighting = true;
     viewer.scene.globe.depthTestAgainstTerrain = false;
 
-    // 1. Couche Satellite Esri World Imagery (HD)
+    // 1. Imagerie Esri World Imagery (HD)
     viewer.imageryLayers.addImageryProvider(
       new Cesium.UrlTemplateImageryProvider({
         url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        maximumLevel: 19,
+        credit: 'Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+      })
+    );
+
+    // 2. Libellés Esri (continents, mers, frontières), toujours au-dessus du radar
+    const labelsLayer = viewer.imageryLayers.addImageryProvider(
+      new Cesium.UrlTemplateImageryProvider({
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
         maximumLevel: 19,
         credit: 'Esri'
       })
     );
 
-    // 2. Couche Libellés Esri (Continents, Mers, Frontières)
-    viewer.imageryLayers.addImageryProvider(
-      new Cesium.UrlTemplateImageryProvider({
-        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-        maximumLevel: 19
-      })
-    );
-
-    // 3. Couche Nuages Météo (RainViewer)
+    // 3. Radar de précipitations RainViewer (l'imagerie satellite infrarouge n'est plus fournie)
     let weatherLayer = null;
+    let weatherErrorShown = false;
     async function initWeatherLayer() {
+      if (document.hidden && weatherLayer) return;
       try {
-        const resp = await fetch('https://api.rainviewer.com/public/weather-maps.json');
-        const data = await resp.json();
-        if (data && data.satellite && data.satellite.infrared && data.satellite.infrared.length > 0) {
-          const latest = data.satellite.infrared[data.satellite.infrared.length - 1];
-          weatherLayer = viewer.imageryLayers.addImageryProvider(
-            new Cesium.UrlTemplateImageryProvider({
-              url: `https://tilecache.rainviewer.com${latest.path}/256/{z}/{x}/{y}/0/0_0.png`,
-              maximumLevel: 6
-            })
-          );
-          weatherLayer.alpha = 0.55;
-        }
+        const res = await fetch(CONFIG.rainviewerUrl, { signal: AbortSignal.timeout(CONFIG.fetchTimeoutMs) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const frames = data && data.radar && data.radar.past;
+        if (!frames || !frames.length) throw new Error('No radar frames');
+        const latest = frames[frames.length - 1];
+        const layer = viewer.imageryLayers.addImageryProvider(
+          new Cesium.UrlTemplateImageryProvider({
+            url: `${data.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`,
+            maximumLevel: 7,
+            credit: 'RainViewer'
+          })
+        );
+        layer.alpha = 0.7;
+        layer.show = document.getElementById('layerClouds').checked;
+        if (weatherLayer) viewer.imageryLayers.remove(weatherLayer);
+        weatherLayer = layer;
+        viewer.imageryLayers.raiseToTop(labelsLayer);
       } catch (e) {
-        console.warn("RainViewer unavailable:", e);
+        console.warn('RainViewer unavailable:', e);
+        if (!weatherErrorShown) {
+          weatherErrorShown = true;
+          showToast(tr('toastWeatherError'));
+        }
       }
     }
-    initWeatherLayer();
+
+    document.getElementById('layerClouds').addEventListener('change', (e) => {
+      if (weatherLayer) weatherLayer.show = e.target.checked;
+    });
 
     // -------------------------------------------------------------
     // GESTION DU TIROIR RESPONSIVE (MOBILE & DESKTOP)
     // -------------------------------------------------------------
     const hud = document.getElementById('mainHUD');
     const mobileBackdrop = document.getElementById('mobileBackdrop');
-    let isHudOpen = window.innerWidth >= 768; // Ouvert par défaut sur desktop
+    const hudToggleBtn = document.getElementById('hudToggleBtn');
+    const desktopQuery = window.matchMedia('(min-width: 768px)');
+    let isHudOpen = desktopQuery.matches;
 
-    function toggleHUD(forceState) {
-      if (typeof forceState === 'boolean') {
-        isHudOpen = forceState;
-      } else {
-        isHudOpen = !isHudOpen;
-      }
-
-      if (window.innerWidth < 768) {
-        // Mode mobile : panneau tiroir avec backdrop
-        if (isHudOpen) {
-          hud.classList.remove('-translate-x-full');
-          mobileBackdrop.classList.remove('hidden');
-        } else {
-          hud.classList.add('-translate-x-full');
-          mobileBackdrop.classList.add('hidden');
-        }
-      } else {
-        // Mode desktop
-        hud.classList.remove('-translate-x-full');
-        mobileBackdrop.classList.add('hidden');
-        if (isHudOpen) {
-          hud.classList.remove('hidden');
-        } else {
-          hud.classList.toggle('hidden');
-        }
-      }
+    function setHudOpen(open) {
+      isHudOpen = open;
+      hud.classList.toggle('-translate-x-full', !open); // tiroir mobile
+      hud.classList.toggle('md:hidden', !open);          // masquage desktop
+      mobileBackdrop.classList.toggle('hidden', !(open && !desktopQuery.matches));
+      hudToggleBtn.setAttribute('aria-expanded', String(open));
     }
 
-    document.getElementById('hudToggleBtn').addEventListener('click', () => toggleHUD());
-    document.getElementById('closeHudMobileBtn').addEventListener('click', () => toggleHUD(false));
-    mobileBackdrop.addEventListener('click', () => toggleHUD(false));
-
-    window.addEventListener('resize', () => {
-      if (window.innerWidth >= 768) {
-        hud.classList.remove('-translate-x-full');
-        mobileBackdrop.classList.add('hidden');
-      } else if (!isHudOpen) {
-        hud.classList.add('-translate-x-full');
-      }
-    });
+    hudToggleBtn.addEventListener('click', () => setHudOpen(!isHudOpen));
+    document.getElementById('closeHudMobileBtn').addEventListener('click', () => setHudOpen(false));
+    mobileBackdrop.addEventListener('click', () => setHudOpen(false));
+    desktopQuery.addEventListener('change', (e) => setHudOpen(e.matches));
 
     // -------------------------------------------------------------
     // ÉTAT GLOBAL & COLLECTIONS GPU
     // -------------------------------------------------------------
-    const pointCollection = viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection());
+    const collections = {
+      satellites: viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection()),
+      debris: viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection()),
+      aircraft: viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection()),
+      balloons: viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection())
+    };
 
     const state = {
       satellites: [],
       debris: [],
       aircraft: [],
       balloons: [],
-      asteroids: [],
+      neoApproaches: [],
+      neoStatus: 'loading',
       selectedObject: null,
       trackingActive: false,
-      userLocation: null
+      trackingInit: false,
+      userLocation: null,
+      aircraftSimulated: !CONFIG.liveAircraftUrl,
+      simulatedAt: 0
     };
 
+    const layerCheckboxes = {
+      satellites: document.getElementById('layerSatellites'),
+      debris: document.getElementById('layerDebris'),
+      aircraft: document.getElementById('layerAviation'),
+      balloons: document.getElementById('layerBalloons')
+    };
+
+    const selectionPos = new Cesium.Cartesian3();
     const selectionMarker = viewer.entities.add({
-      position: Cesium.Cartesian3.ZERO,
+      position: new Cesium.CallbackProperty(() => selectionPos, false),
       label: {
         text: '',
         font: '13px "JetBrains Mono", sans-serif',
@@ -645,395 +857,504 @@
     });
 
     // -------------------------------------------------------------
-    // COUCHES DE DONNÉES
+    // POSITIONS : SGP4 (satellites, débris) ET EXTRAPOLATION (avions, ballons)
     // -------------------------------------------------------------
-    function parseTLE(text, defaultCategory, defaultColor) {
-      const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    const cartoScratch = new Cesium.Cartographic();
+    const kinScratch = { lat: 0, lon: 0, alt: 0 };
+
+    // Écrit l'ECEF (m) et la vitesse (km/h) ; renvoie false si SGP4 échoue (TLE divergent, objet rentré...)
+    function propagateOrbit(obj, date, gmst, out) {
+      const pv = satellite.propagate(obj.satrec, date);
+      const p = pv.position;
+      if (!p || typeof p !== 'object' || !Number.isFinite(p.x)) return false;
+      const ecf = satellite.eciToEcf(p, gmst);
+      out.x = ecf.x * 1000;
+      out.y = ecf.y * 1000;
+      out.z = ecf.z * 1000;
+      const v = pv.velocity;
+      obj.speed = v && typeof v === 'object' ? Math.hypot(v.x, v.y, v.z) * 3600 : 0;
+      return true;
+    }
+
+    function extrapolate(obj, nowMs) {
+      const dt = Math.min(Math.max((nowMs - obj.t0) / 1000, 0), obj.maxExtrapolationS);
+      const delta = (obj.speedMs * dt) / EARTH_RADIUS_M;
+      const theta = toRad(obj.heading);
+      const lat1 = toRad(obj.lat0), lon1 = toRad(obj.lon0);
+      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(delta) + Math.cos(lat1) * Math.sin(delta) * Math.cos(theta));
+      const lon2 = lon1 + Math.atan2(
+        Math.sin(theta) * Math.sin(delta) * Math.cos(lat1),
+        Math.cos(delta) - Math.sin(lat1) * Math.sin(lat2)
+      );
+      kinScratch.lat = toDeg(lat2);
+      kinScratch.lon = ((toDeg(lon2) + 540) % 360) - 180;
+      kinScratch.alt = Math.max(0, obj.altM0 + obj.climbMs * dt);
+      return kinScratch;
+    }
+
+    // Position courante précise d'un objet (utilisée pour la sélection, le suivi caméra et les mises à jour de télémétrie)
+    function currentPosition(obj, nowMs, result) {
+      if (obj.satrec) {
+        const date = new Date(nowMs);
+        if (!propagateOrbit(obj, date, satellite.gstime(date), result)) return null;
+        Cesium.Cartographic.fromCartesian(result, Cesium.Ellipsoid.WGS84, cartoScratch);
+        obj.lat = toDeg(cartoScratch.latitude);
+        obj.lon = toDeg(cartoScratch.longitude);
+        obj.alt = cartoScratch.height / 1000;
+        return result;
+      }
+      const k = extrapolate(obj, nowMs);
+      obj.lat = k.lat;
+      obj.lon = k.lon;
+      obj.alt = k.alt / 1000;
+      return Cesium.Cartesian3.fromDegrees(k.lon, k.lat, k.alt, Cesium.Ellipsoid.WGS84, result);
+    }
+
+    // Remplace tous les objets d'une couche. La sélection (et le suivi caméra) survit si l'objet existe encore.
+    function commitLayer(name, objects) {
+      const previous = state.selectedObject && state[name].includes(state.selectedObject) ? state.selectedObject : null;
+      collections[name].removeAll();
+      for (const obj of objects) {
+        obj.visible = true;
+        obj.primitive = collections[name].add({
+          position: Cesium.Cartesian3.ZERO,
+          pixelSize: obj.pointSize,
+          color: obj.color,
+          outlineColor: Cesium.Color.BLACK,
+          outlineWidth: 1,
+          show: false,
+          id: obj
+        });
+      }
+      state[name] = objects;
+      if (previous) {
+        const same = objects.find((obj) => obj.id === previous.id);
+        if (same) state.selectedObject = same;
+        else clearSelection();
+      }
+    }
+
+    // -------------------------------------------------------------
+    // COUCHE SATELLITES & DÉBRIS (CelesTrak, TLE)
+    // -------------------------------------------------------------
+    const SAT_COLOR = Cesium.Color.fromCssColorString('#4ade80');
+    const DEBRIS_COLOR = Cesium.Color.fromCssColorString('#f87171');
+
+    function parseTle(text, type, color, size) {
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
       const objects = [];
-      for (let i = 0; i < lines.length; i += 3) {
-        if (lines[i] && lines[i + 1] && lines[i + 2]) {
-          try {
-            const satrec = satellite.twoline2satrec(lines[i + 1], lines[i + 2]);
-            objects.push({
-              id: 'sat_' + Math.random().toString(36).substr(2, 9),
-              type: 'satellite',
-              category: defaultCategory,
-              name: lines[i],
-              satrec: satrec,
-              color: defaultColor,
-              visible: true,
-              primitive: null,
-              lat: 0, lon: 0, alt: 0, speed: 0,
-              origin: 'Low Earth Orbit',
-              extra: 'Propagated SGP4'
-            });
-          } catch (e) {}
+      for (let i = 0; i + 1 < lines.length; i++) {
+        const l1 = lines[i], l2 = lines[i + 1];
+        if (!(l1.startsWith('1 ') && l2.startsWith('2 ') && l1.length >= 69 && l2.length >= 69)) continue;
+        let satrec;
+        try {
+          satrec = satellite.twoline2satrec(l1, l2);
+        } catch (e) {
+          continue;
         }
+        const prev = i > 0 ? lines[i - 1] : '';
+        const name = prev && !prev.startsWith('1 ') && !prev.startsWith('2 ') ? prev : 'UNKNOWN';
+        const noradId = l1.substring(2, 7).trim();
+        objects.push({
+          id: `${type}_${noradId}`,
+          type,
+          name,
+          noradId,
+          searchText: `${name} ${noradId}`.toUpperCase(),
+          satrec,
+          hasFix: false,
+          color,
+          pointSize: size,
+          lat: 0, lon: 0, alt: 0, speed: 0
+        });
+        i++;
       }
       return objects;
     }
 
+    const isTlePayload = (text) => /^2 \d{5} /m.test(text);
+    let currentSatGroup = document.getElementById('satGroupSelect').value;
+
     async function loadSatellites(group) {
+      const select = document.getElementById('satGroupSelect');
+      badge('satCountBadge', '...');
       try {
-        const res = await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=tle`);
-        if (!res.ok) throw new Error("CelesTrak error");
-        const raw = await res.text();
-        const parsed = parseTLE(raw, 'satellite', Cesium.Color.fromCssColorString('#4ade80'));
-
-        state.satellites.forEach(s => { if (s.primitive) pointCollection.remove(s.primitive); });
-        state.satellites = parsed;
-
-        state.satellites.forEach(sat => {
-          sat.primitive = pointCollection.add({
-            position: Cesium.Cartesian3.ZERO,
-            pixelSize: 5,
-            color: sat.color,
-            outlineColor: Cesium.Color.BLACK,
-            outlineWidth: 1,
-            id: sat
-          });
-        });
-
-        document.getElementById('satCountBadge').textContent = state.satellites.length;
+        const { text, stale, ageMs } = await fetchTextCached(CONFIG.celestrakUrl(group), `tle_${group}`, CONFIG.tleTtlMs, isTlePayload);
+        const objects = parseTle(text, 'satellite', SAT_COLOR, 5);
+        if (!objects.length) throw new Error('No TLE parsed');
+        commitLayer('satellites', objects);
+        currentSatGroup = group;
+        badge('satCountBadge', objects.length);
         updateVisibility();
-        const t = i18n[currentLang];
-        showToast(`${state.satellites.length} ${t.toastSatsSynced}`);
+        updateOrbitalCalculations();
+        showToast(stale && ageMs > CONFIG.tleStaleWarnMs
+          ? tr('toastStale', { age: formatAge(ageMs) })
+          : tr('toastSatsSynced', { n: formatNumber(objects.length) }));
       } catch (err) {
-        console.warn("Fallback CelesTrak satellites :", err);
-        const fallbackTLE = `ISS (ZARYA)
-1 25544U 98067A   24080.52981481  .00014872  00000-0  26656-3 0  9993
-2 25544  51.6416 290.4143 0004543 125.7538 316.4891 15.49842526444078
-TIANGONG
-1 48274U 21035A   24080.51868056  .00018452  00000-0  21053-3 0  9997
-2 48274  41.4729 214.3979 0005871 149.4442 210.5901 15.60347898864756
-HUBBLE SPACE TELESCOPE
-1 20580U 90037B   24080.51868056  .00000845  00000-0  44053-4 0  9997
-2 20580  28.4691 199.1979 0002871 289.4442  70.5901 15.09347898864756`;
-        state.satellites = parseTLE(fallbackTLE, 'satellite', Cesium.Color.fromCssColorString('#4ade80'));
-        state.satellites.forEach(sat => {
-          sat.primitive = pointCollection.add({
-            position: Cesium.Cartesian3.ZERO,
-            pixelSize: 6,
-            color: sat.color,
-            id: sat
-          });
-        });
-        document.getElementById('satCountBadge').textContent = state.satellites.length;
-        updateVisibility();
+        console.warn('CelesTrak satellites unavailable:', err);
+        select.value = currentSatGroup;
+        badge('satCountBadge', state.satellites.length);
+        showToast(tr('toastSatError'));
       }
     }
 
-    function loadSpaceDebris() {
-      const debrisTLEs = [
-        { name: "DEBRIS COSMOS 2251", l1: "1 34000U 93036APZ 24079.12345678 .00001234 00000-0 12345-3 0 9991", l2: "2 34000  74.0321 112.4512 0034120  45.1200 315.2100 14.120000001234" },
-        { name: "FENGYUN 1C DEBRIS", l1: "1 30000U 99025AAA 24079.23456789 .00002345 00000-0 23456-3 0 9992", l2: "2 30000  98.6210 245.1200 0056120  89.4500 271.1200 13.920000002345" },
-        { name: "SL-16 R/B (ZENIT ROCKET)", l1: "1 22803U 93059B   24080.34567890 .00000567 00000-0 34567-4 0 9993", l2: "2 22803  71.0123 310.4512 0012120 120.1200 240.4500 14.820000003456" },
-        { name: "DELTA 1 R/B", l1: "1 08123U 75052B   24080.45678901 .00000123 00000-0 45678-4 0 9994", l2: "2 08123  35.2100 180.1200 0021120 210.4500 150.1200 14.520000004567" },
-        { name: "ARIANE 4 R/B DEBRIS", l1: "1 23000U 94010B   24080.12121212 .00000987 00000-0 11223-3 0 9995", l2: "2 23000   7.0123  45.1200 0008120 300.1200  60.4500 15.120000005678" }
-      ];
-
-      state.debris = debrisTLEs.map(d => {
-        const satrec = satellite.twoline2satrec(d.l1, d.l2);
-        const obj = {
-          id: 'deb_' + Math.random().toString(36).substr(2, 9),
-          type: 'debris',
-          category: 'debris',
-          name: d.name,
-          satrec: satrec,
-          color: Cesium.Color.fromCssColorString('#f87171'),
-          visible: true,
-          primitive: null,
-          lat: 0, lon: 0, alt: 0, speed: 0,
-          origin: 'Debris Tracked',
-          extra: 'NORAD Catalog'
-        };
-
-        obj.primitive = pointCollection.add({
-          position: Cesium.Cartesian3.ZERO,
-          pixelSize: 5,
-          color: obj.color,
-          outlineColor: Cesium.Color.BLACK,
-          outlineWidth: 1,
-          id: obj
-        });
-        return obj;
-      });
-
-      document.getElementById('debrisCountBadge').textContent = state.debris.length;
-    }
-
-    async function loadAviationTraffic() {
-      const badge = document.getElementById('aviationCountBadge');
-      badge.textContent = '...';
-
-      const url = 'https://opensky-network.org/api/states/all?lamin=35&lomin=-10&lamax=58&lomax=25';
-
-      try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error("OpenSky API limit");
-        const data = await res.json();
-
-        state.aircraft.forEach(p => { if (p.primitive) pointCollection.remove(p.primitive); });
-        state.aircraft = [];
-
-        if (data && data.states) {
-          const activeFlights = data.states.filter(s => s[5] !== null && s[6] !== null && !s[8]).slice(0, 350);
-
-          state.aircraft = activeFlights.map(flight => {
-            const callsign = (flight[1] || 'FLIGHT').trim();
-            const originCountry = flight[2] || 'International';
-            const lon = flight[5];
-            const lat = flight[6];
-            const baroAlt = flight[7] || 10500;
-            const velocity = flight[9] ? Math.round(flight[9] * 3.6) : 850;
-            const heading = flight[10] || 0;
-
-            const planeObj = {
-              id: 'plane_' + (flight[0] || Math.random()),
-              type: 'aircraft',
-              category: 'aircraft',
-              name: callsign,
-              lat: lat,
-              lon: lon,
-              alt: Math.round(baroAlt / 1000),
-              speed: velocity,
-              heading: heading,
-              origin: originCountry,
-              extra: `HDG ${Math.round(heading)}° | ADS-B`,
-              visible: true,
-              color: Cesium.Color.fromCssColorString('#fbbf24')
-            };
-
-            planeObj.primitive = pointCollection.add({
-              position: Cesium.Cartesian3.fromDegrees(lon, lat, baroAlt),
-              pixelSize: 6,
-              color: planeObj.color,
-              outlineColor: Cesium.Color.BLACK,
-              outlineWidth: 1,
-              id: planeObj
-            });
-
-            return planeObj;
-          });
+    async function loadDebris() {
+      badge('debrisCountBadge', '...');
+      const texts = [];
+      let oldestStaleMs = 0;
+      for (const group of CONFIG.debrisGroups) {
+        try {
+          const { text, stale, ageMs } = await fetchTextCached(CONFIG.celestrakUrl(group), `tle_${group}`, CONFIG.tleTtlMs, isTlePayload);
+          texts.push(text);
+          if (stale) oldestStaleMs = Math.max(oldestStaleMs, ageMs);
+        } catch (err) {
+          console.warn(`CelesTrak ${group} unavailable:`, err);
         }
-      } catch (err) {
-        console.warn("OpenSky offline, fallback active:", err.message);
-        generateSimulatedAircraft();
       }
-
-      badge.textContent = state.aircraft.length;
+      const objects = texts.length ? parseTle(texts.join('\n'), 'debris', DEBRIS_COLOR, 3) : [];
+      commitLayer('debris', objects);
+      badge('debrisCountBadge', objects.length);
       updateVisibility();
+      updateOrbitalCalculations();
+      if (!objects.length) showToast(tr('toastDebrisError'));
+      else if (oldestStaleMs > CONFIG.tleStaleWarnMs) showToast(tr('toastStale', { age: formatAge(oldestStaleMs) }));
+    }
+
+    // -------------------------------------------------------------
+    // COUCHE TRAFIC AÉRIEN
+    // -------------------------------------------------------------
+    const AIRCRAFT_COLOR = Cesium.Color.fromCssColorString('#fbbf24');
+    let lastAircraftRefresh = 0;
+
+    function updateAviationModeUi() {
+      const simulated = state.aircraftSimulated;
+      document.getElementById('aviationTitle').textContent = tr(simulated ? 'aviationLayerSim' : 'aviationLayerLive');
+      document.getElementById('aviationDesc').textContent = tr(simulated ? 'aviationDescSim' : 'aviationDescLive');
+      document.getElementById('aviationSimBadge').classList.toggle('hidden', !simulated);
+      document.getElementById('refreshPlanesBtn').classList.toggle('hidden', simulated);
     }
 
     function generateSimulatedAircraft() {
-      state.aircraft.forEach(p => { if (p.primitive) pointCollection.remove(p.primitive); });
-      state.aircraft = [];
-
-      const majorRoutes = [
-        { name: "AFR443 (Air France)", from: [2.35, 48.85], to: [-43.17, -22.90], country: "France" },
-        { name: "BAW117 (British Airways)", from: [-0.12, 51.5], to: [-74.0, 40.71], country: "United Kingdom" },
-        { name: "DLH400 (Lufthansa)", from: [8.68, 50.11], to: [-74.0, 40.71], country: "Germany" },
-        { name: "UAE077 (Emirates)", from: [55.27, 25.20], to: [9.19, 45.46], country: "UAE" },
-        { name: "QFA001 (Qantas)", from: [151.2, -33.8], to: [103.8, 1.35], country: "Australia" },
-        { name: "UAL901 (United Airlines)", from: [-122.4, 37.7], to: [139.6, 35.6], country: "USA" }
+      const routes = [
+        { name: 'AFR443', from: [2.35, 48.85], to: [-43.17, -22.90], country: 'France' },
+        { name: 'BAW117', from: [-0.12, 51.5], to: [-74.0, 40.71], country: 'United Kingdom' },
+        { name: 'DLH400', from: [8.68, 50.11], to: [-74.0, 40.71], country: 'Germany' },
+        { name: 'UAE077', from: [55.27, 25.20], to: [9.19, 45.46], country: 'UAE' },
+        { name: 'QFA001', from: [151.2, -33.8], to: [103.8, 1.35], country: 'Australia' },
+        { name: 'UAL901', from: [-122.4, 37.7], to: [139.6, 35.6], country: 'USA' }
       ];
-
-      for (let i = 0; i < 55; i++) {
-        const route = majorRoutes[i % majorRoutes.length];
-        const progress = Math.random();
-        const curLon = route.from[0] + (route.to[0] - route.from[0]) * progress + (Math.random() - 0.5) * 4;
-        const curLat = route.from[1] + (route.to[1] - route.from[1]) * progress + (Math.random() - 0.5) * 4;
-        const altMeters = 9500 + Math.random() * 2500;
-
-        const planeObj = {
-          id: 'plane_sim_' + i,
+      const now = Date.now();
+      const objects = [];
+      for (let i = 0; i < CONFIG.simulatedAircraftCount; i++) {
+        const route = routes[i % routes.length];
+        const progress = Math.random() * 0.9;
+        const lon = route.from[0] + (route.to[0] - route.from[0]) * progress + (Math.random() - 0.5) * 4;
+        const lat = route.from[1] + (route.to[1] - route.from[1]) * progress + (Math.random() - 0.5) * 4;
+        const altM = 9500 + Math.random() * 2500;
+        const speedMs = 230 + Math.random() * 25;
+        objects.push({
+          id: `plane_sim_${now}_${i}`,
           type: 'aircraft',
-          category: 'aircraft',
-          name: `${route.name.split(' ')[0]}-${100 + i}`,
-          lat: curLat,
-          lon: curLon,
-          alt: Math.round(altMeters / 1000),
-          speed: Math.round(820 + Math.random() * 100),
-          heading: 270,
+          simulated: true,
+          name: `${route.name}-${100 + i}`,
+          searchText: `${route.name}-${100 + i} ${route.country}`.toUpperCase(),
           origin: route.country,
-          extra: `Altitude ${Math.round(altMeters)}m | En Route`,
-          visible: true,
-          color: Cesium.Color.fromCssColorString('#fbbf24')
-        };
-
-        planeObj.primitive = pointCollection.add({
-          position: Cesium.Cartesian3.fromDegrees(curLon, curLat, altMeters),
-          pixelSize: 6,
-          color: planeObj.color,
-          outlineColor: Cesium.Color.BLACK,
-          outlineWidth: 1,
-          id: planeObj
+          lat0: lat, lon0: lon, altM0: altM, t0: now,
+          speedMs, heading: bearingDeg(lat, lon, route.to[1], route.to[0]), climbMs: 0,
+          maxExtrapolationS: CONFIG.simulatedAircraftTtlMs / 1000,
+          hasFix: true,
+          color: AIRCRAFT_COLOR,
+          pointSize: 6,
+          lat, lon, alt: altM / 1000, speed: speedMs * 3.6
         });
+      }
+      return objects;
+    }
 
-        state.aircraft.push(planeObj);
+    async function loadLiveAircraft() {
+      const camera = viewer.camera.positionCartographic;
+      const url = CONFIG.liveAircraftUrl
+        .replace('{lat}', toDeg(camera.latitude).toFixed(3))
+        .replace('{lon}', toDeg(camera.longitude).toFixed(3))
+        .replace('{nm}', '250');
+      const res = await fetch(url, { signal: AbortSignal.timeout(CONFIG.fetchTimeoutMs) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const list = data.ac || data.aircraft || [];
+      const fetchedAt = Date.now();
+      const objects = [];
+      for (const a of list) {
+        if (objects.length >= CONFIG.aircraftMaxLive) break;
+        if (!Number.isFinite(a.lat) || !Number.isFinite(a.lon) || a.alt_baro === 'ground') continue;
+        const altFt = Number.isFinite(a.alt_geom) ? a.alt_geom : (Number.isFinite(a.alt_baro) ? a.alt_baro : 0);
+        const speedMs = (Number.isFinite(a.gs) ? a.gs : 450) * 0.514444;
+        const heading = Number.isFinite(a.track) ? a.track : 0;
+        const name = (a.flight || '').trim() || a.r || a.hex || 'UNKNOWN';
+        objects.push({
+          id: `plane_${a.hex || objects.length}`,
+          type: 'aircraft',
+          simulated: false,
+          name,
+          searchText: `${name} ${a.r || ''} ${a.t || ''} ${a.hex || ''}`.toUpperCase(),
+          origin: `${a.r || '—'} · ${a.t || '—'}`,
+          lat0: a.lat, lon0: a.lon, altM0: altFt * 0.3048, t0: fetchedAt - (a.seen_pos || 0) * 1000,
+          speedMs, heading, climbMs: (a.baro_rate || 0) * 0.00508,
+          maxExtrapolationS: 120,
+          hasFix: true,
+          color: AIRCRAFT_COLOR,
+          pointSize: 6,
+          lat: a.lat, lon: a.lon, alt: (altFt * 0.3048) / 1000, speed: speedMs * 3.6
+        });
+      }
+      return objects;
+    }
+
+    async function refreshAircraft(force) {
+      if (document.hidden) return;
+      const now = Date.now();
+      try {
+        if (state.aircraftSimulated) {
+          if (!force && state.aircraft.length && now - state.simulatedAt < CONFIG.simulatedAircraftTtlMs) return;
+          commitLayer('aircraft', generateSimulatedAircraft());
+          state.simulatedAt = now;
+        } else {
+          badge('aviationCountBadge', '...');
+          commitLayer('aircraft', await loadLiveAircraft());
+          lastAircraftRefresh = now;
+        }
+      } catch (err) {
+        console.warn('Aircraft feed unavailable:', err);
+        if (!state.aircraft.length) showToast(tr('toastAircraftError'));
+      }
+      badge('aviationCountBadge', state.aircraft.length);
+      updateVisibility();
+      updateKinematicLayers(Date.now());
+    }
+
+    document.getElementById('refreshPlanesBtn').addEventListener('click', () => {
+      if (Date.now() - lastAircraftRefresh < CONFIG.aircraftManualCooldownMs) return;
+      showToast(tr('toastFlightRefresh'));
+      refreshAircraft(true);
+    });
+
+    // -------------------------------------------------------------
+    // COUCHE RADIOSONDES & BALLONS (SondeHub)
+    // -------------------------------------------------------------
+    const BALLOON_COLOR = Cesium.Color.fromCssColorString('#e879f9');
+
+    async function loadBalloons() {
+      if (document.hidden && state.balloons.length) return;
+      try {
+        const res = await fetch(CONFIG.sondehubUrl, { signal: AbortSignal.timeout(CONFIG.fetchTimeoutMs) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const now = Date.now();
+        const objects = [];
+        for (const f of Object.values(data || {})) {
+          const t0 = Date.parse(f && f.datetime);
+          if (!f || !Number.isFinite(f.lat) || !Number.isFinite(f.lon) || !Number.isFinite(f.alt) ||
+              !Number.isFinite(t0) || now - t0 > CONFIG.balloonMaxAgeMs) continue;
+          // Écarte les sondes déjà posées ou qui auront touché le sol à l'instant présent
+          const ageS = (now - t0) / 1000;
+          const projectedAlt = f.alt + (Number.isFinite(f.vel_v) ? f.vel_v : 0) * ageS;
+          if (f.alt < CONFIG.balloonMinAltM || projectedAlt < CONFIG.balloonMinAltM) continue;
+          const serial = String(f.serial || 'N/A');
+          const name = `${f.type || f.manufacturer || 'Sonde'} ${serial}`;
+          objects.push({
+            id: `balloon_${serial}`,
+            type: 'balloon',
+            name,
+            serial,
+            searchText: `${name} ${f.manufacturer || ''}`.toUpperCase(),
+            origin: f.manufacturer || f.type || 'SondeHub',
+            lat0: f.lat, lon0: f.lon, altM0: f.alt, t0,
+            speedMs: Number.isFinite(f.vel_h) ? f.vel_h : 0,
+            heading: Number.isFinite(f.heading) ? f.heading : 0,
+            climbMs: Number.isFinite(f.vel_v) ? f.vel_v : 0,
+            maxExtrapolationS: CONFIG.balloonMaxAgeMs / 1000,
+            hasFix: true,
+            color: BALLOON_COLOR,
+            pointSize: 7,
+            lat: f.lat, lon: f.lon, alt: f.alt / 1000, speed: (Number.isFinite(f.vel_h) ? f.vel_h : 0) * 3.6
+          });
+        }
+        commitLayer('balloons', objects);
+        badge('balloonCountBadge', objects.length);
+        updateVisibility();
+        updateKinematicLayers(Date.now());
+      } catch (err) {
+        console.warn('SondeHub unavailable:', err);
+        if (!state.balloons.length) {
+          badge('balloonCountBadge', 0);
+          showToast(tr('toastBalloonsError'));
+        }
       }
     }
 
-    function loadStratosphericBalloons() {
-      const balloonSites = [
-        { name: "BALLON METEO - TRAPPES (FR)", lon: 2.01, lat: 48.77, alt: 28400, asc: "+5.2 m/s" },
-        { name: "NOAA BALLOON - BOULDER (US)", lon: -105.27, lat: 40.01, alt: 32100, asc: "+4.8 m/s" },
-        { name: "DWD METEO - STUTTGART (DE)", lon: 9.20, lat: 48.77, alt: 24500, asc: "+5.5 m/s" },
-        { name: "JMA RADIOSONDE - TSUKUBA (JP)", lon: 140.12, lat: 36.08, alt: 31200, asc: "+5.1 m/s" },
-        { name: "MET OFFICE - LERWICK (UK)", lon: -1.18, lat: 60.15, alt: 22000, asc: "+4.9 m/s" },
-        { name: "STRATO EXPERIMENT - ALICE SPRINGS", lon: 133.88, lat: -23.69, alt: 34500, asc: "+3.2 m/s" }
-      ];
-
-      state.balloons = balloonSites.map((b, idx) => {
-        const balloonObj = {
-          id: 'balloon_' + idx,
-          type: 'balloon',
-          category: 'balloon',
-          name: b.name,
-          lat: b.lat,
-          lon: b.lon,
-          alt: Math.round(b.alt / 1000),
-          speed: 45,
-          origin: "Meteo Service",
-          extra: `Ascension ${b.asc} | 12 hPa`,
-          visible: true,
-          color: Cesium.Color.fromCssColorString('#e879f9')
-        };
-
-        balloonObj.primitive = pointCollection.add({
-          position: Cesium.Cartesian3.fromDegrees(b.lon, b.lat, b.alt),
-          pixelSize: 7,
-          color: balloonObj.color,
-          outlineColor: Cesium.Color.BLACK,
-          outlineWidth: 1,
-          id: balloonObj
-        });
-
-        return balloonObj;
-      });
-
-      document.getElementById('balloonCountBadge').textContent = state.balloons.length;
+    // -------------------------------------------------------------
+    // PASSAGES D'ASTÉROÏDES PROCHES (NASA NeoWs) : liste uniquement
+    // -------------------------------------------------------------
+    async function loadNeoApproaches() {
+      const isoDay = (d) => d.toISOString().slice(0, 10);
+      const start = new Date();
+      const end = new Date(start.getTime() + 6 * 24 * 60 * 60 * 1000);
+      state.neoStatus = 'loading';
+      renderNeoList();
+      try {
+        const { text } = await fetchTextCached(CONFIG.neoUrl(isoDay(start), isoDay(end)), `neo_${isoDay(start)}`, CONFIG.neoTtlMs, (t) => t.includes('near_earth_objects'));
+        const feed = JSON.parse(text);
+        const rows = [];
+        for (const day of Object.values(feed.near_earth_objects || {})) {
+          for (const neo of day) {
+            const approach = neo.close_approach_data && neo.close_approach_data[0];
+            if (!approach) continue;
+            const diameter = neo.estimated_diameter && neo.estimated_diameter.meters;
+            rows.push({
+              name: String(neo.name).replace(/[()]/g, '').trim(),
+              lunar: parseFloat(approach.miss_distance.lunar),
+              speedKms: parseFloat(approach.relative_velocity.kilometers_per_second),
+              when: approach.close_approach_date_full || approach.close_approach_date,
+              sizeM: diameter ? diameter.estimated_diameter_max : NaN,
+              hazardous: Boolean(neo.is_potentially_hazardous_asteroid)
+            });
+          }
+        }
+        rows.sort((a, b) => a.lunar - b.lunar);
+        state.neoApproaches = rows.filter((r) => Number.isFinite(r.lunar)).slice(0, CONFIG.neoMaxRows);
+        state.neoStatus = state.neoApproaches.length ? 'ok' : 'empty';
+      } catch (err) {
+        console.warn('NASA NeoWs unavailable:', err);
+        state.neoApproaches = [];
+        state.neoStatus = 'error';
+      }
+      renderNeoList();
     }
 
-    function loadNearEarthAsteroids() {
-      const neoList = [
-        { name: "2024 BX1 (Bolide)", distLD: 0.12, size: "1-2 m", speed: 52000, lon: 13.5, lat: 52.5, alt: 180000 },
-        { name: "99942 APOPHIS", distLD: 8.2, size: "340 m", speed: 107000, lon: -45.0, lat: 10.0, alt: 420000 },
-        { name: "101955 BENNU", distLD: 5.4, size: "490 m", speed: 99000, lon: 80.0, lat: -15.0, alt: 350000 },
-        { name: "2023 DW", distLD: 3.1, size: "50 m", speed: 88000, lon: -120.0, lat: 35.0, alt: 290000 }
-      ];
+    function renderNeoList() {
+      const list = document.getElementById('neoList');
+      const status = document.getElementById('neoStatus');
+      const messages = { loading: 'neoLoading', empty: 'neoEmpty', error: 'neoError' };
+      status.textContent = messages[state.neoStatus] ? tr(messages[state.neoStatus]) : '';
+      status.classList.toggle('hidden', !messages[state.neoStatus]);
+      badge('neoCountBadge', state.neoApproaches.length);
+      list.replaceChildren(...state.neoApproaches.map((row) => {
+        const li = document.createElement('li');
+        li.className = 'bg-gray-950/60 border border-gray-800/80 rounded-xl px-2 py-1.5 text-[10px] text-gray-300';
 
-      state.asteroids = neoList.map((a, idx) => {
-        const neoObj = {
-          id: 'neo_' + idx,
-          type: 'asteroid',
-          category: 'asteroid',
-          name: a.name,
-          lat: a.lat,
-          lon: a.lon,
-          alt: a.alt,
-          speed: a.speed,
-          origin: "NASA CNEOS",
-          extra: `Size : ${a.size} | Dist : ${a.distLD} LD`,
-          visible: true,
-          color: Cesium.Color.fromCssColorString('#c084fc')
-        };
+        const head = document.createElement('div');
+        head.className = 'flex justify-between gap-2 font-semibold text-purple-200';
+        const name = document.createElement('span');
+        name.className = 'truncate';
+        name.textContent = row.name;
+        const dist = document.createElement('span');
+        dist.className = 'mono-num shrink-0';
+        dist.textContent = `${formatNumber(row.lunar, 1)} LD`;
+        head.append(name, dist);
 
-        neoObj.primitive = pointCollection.add({
-          position: Cesium.Cartesian3.fromDegrees(a.lon, a.lat, a.alt * 1000),
-          pixelSize: 8,
-          color: neoObj.color,
-          outlineColor: Cesium.Color.WHITE,
-          outlineWidth: 1,
-          id: neoObj
-        });
+        const meta = document.createElement('div');
+        meta.className = 'text-gray-400';
+        meta.textContent = `${tr('neoWhen', { when: row.when })} · ${tr('neoDetails', {
+          size: Number.isFinite(row.sizeM) ? formatNumber(row.sizeM) : '?',
+          speed: Number.isFinite(row.speedKms) ? formatNumber(row.speedKms, 1) : '?'
+        })}`;
 
-        return neoObj;
-      });
-
-      document.getElementById('neoCountBadge').textContent = state.asteroids.length;
+        li.append(head, meta);
+        if (row.hazardous) {
+          const hazard = document.createElement('div');
+          hazard.className = 'text-rose-400';
+          hazard.textContent = tr('neoHazard');
+          li.append(hazard);
+        }
+        return li;
+      }));
+      document.getElementById('neoPanel').classList.toggle('hidden', !document.getElementById('layerAsteroids').checked);
     }
 
+    document.getElementById('layerAsteroids').addEventListener('change', renderNeoList);
+
     // -------------------------------------------------------------
-    // CALCUL ORBITAL TEMPS RÉEL (SGP4)
+    // MISE À JOUR PÉRIODIQUE (1 s) : SGP4 + extrapolation
     // -------------------------------------------------------------
+    const orbitScratch = new Cesium.Cartesian3();
+
+    function updateOrbitalLayer(list, date, gmst) {
+      for (const obj of list) {
+        if (!obj.visible) continue;
+        if (propagateOrbit(obj, date, gmst, orbitScratch)) {
+          obj.primitive.position = orbitScratch;
+          obj.hasFix = true;
+          obj.primitive.show = true;
+        } else {
+          obj.hasFix = false;
+          obj.primitive.show = false;
+        }
+      }
+    }
+
     function updateOrbitalCalculations() {
-      const now = new Date();
-      const gmst = satellite.gstime(now);
+      const date = new Date();
+      const gmst = satellite.gstime(date);
+      updateOrbitalLayer(state.satellites, date, gmst);
+      updateOrbitalLayer(state.debris, date, gmst);
+      refreshTotal();
+    }
 
-      // Satellites
-      state.satellites.forEach(sat => {
-        if (!sat.visible || !sat.primitive) return;
-        const posVel = satellite.propagate(sat.satrec, now);
-        if (posVel.position) {
-          const geodetic = satellite.eciToGeodetic(posVel.position, gmst);
-          const cartesian = Cesium.Cartesian3.fromRadians(
-            geodetic.longitude,
-            geodetic.latitude,
-            geodetic.height * 1000
-          );
-          sat.primitive.position = cartesian;
-          sat.lat = Cesium.Math.toDegrees(geodetic.latitude);
-          sat.lon = Cesium.Math.toDegrees(geodetic.longitude);
-          sat.alt = Math.round(geodetic.height);
-
-          if (posVel.velocity) {
-            const v = posVel.velocity;
-            sat.speed = Math.round(Math.sqrt(v.x**2 + v.y**2 + v.z**2) * 3600);
-          }
-        }
-      });
-
-      // Débris
-      state.debris.forEach(deb => {
-        if (!deb.visible || !deb.primitive) return;
-        const posVel = satellite.propagate(deb.satrec, now);
-        if (posVel.position) {
-          const geodetic = satellite.eciToGeodetic(posVel.position, gmst);
-          const cartesian = Cesium.Cartesian3.fromRadians(
-            geodetic.longitude,
-            geodetic.latitude,
-            geodetic.height * 1000
-          );
-          deb.primitive.position = cartesian;
-          deb.lat = Cesium.Math.toDegrees(geodetic.latitude);
-          deb.lon = Cesium.Math.toDegrees(geodetic.longitude);
-          deb.alt = Math.round(geodetic.height);
-
-          if (posVel.velocity) {
-            const v = posVel.velocity;
-            deb.speed = Math.round(Math.sqrt(v.x**2 + v.y**2 + v.z**2) * 3600);
-          }
-        }
-      });
-
-      // Suivi et télémétrie de l'objet sélectionné
-      if (state.selectedObject) {
-        updateTelemetryCard(state.selectedObject);
-
-        if (state.trackingActive && state.selectedObject.primitive) {
-          viewer.camera.lookAt(
-            state.selectedObject.primitive.position,
-            new Cesium.HeadingPitchRange(0, -Cesium.Math.PI_OVER_FOUR, 3000000)
-          );
+    function updateKinematicLayers(nowMs) {
+      for (const list of [state.aircraft, state.balloons]) {
+        for (const obj of list) {
+          if (!obj.visible) continue;
+          obj.primitive.position = currentPosition(obj, nowMs, orbitScratch);
+          obj.primitive.show = true;
         }
       }
+      refreshTotal();
+    }
+
+    function tick() {
+      if (document.hidden) return;
+      updateOrbitalCalculations();
+      updateKinematicLayers(Date.now());
+      if (state.selectedObject) updateTelemetryCard(state.selectedObject);
+    }
+
+    // Suivi fluide de l'objet sélectionné : position recalculée à chaque image
+    const trackTransform = new Cesium.Matrix4();
+    const trackOffset = new Cesium.Cartesian3();
+
+    viewer.scene.preRender.addEventListener(() => {
+      const obj = state.selectedObject;
+      if (!obj) return;
+      if (!currentPosition(obj, Date.now(), selectionPos)) return;
+      obj.primitive.position = selectionPos;
+
+      if (!state.trackingActive) return;
+      Cesium.Transforms.eastNorthUpToFixedFrame(selectionPos, Cesium.Ellipsoid.WGS84, trackTransform);
+      if (state.trackingInit) {
+        state.trackingInit = false;
+        viewer.camera.lookAtTransform(trackTransform, new Cesium.HeadingPitchRange(0, -Cesium.Math.PI_OVER_FOUR, trackingRange(obj)));
+      } else {
+        Cesium.Cartesian3.clone(viewer.camera.position, trackOffset);
+        viewer.camera.lookAtTransform(trackTransform, trackOffset);
+      }
+    });
+
+    function trackingRange(obj) {
+      return obj.satrec ? 3000000 : 150000;
     }
 
     // -------------------------------------------------------------
     // GÉOLOCALISATION
     // -------------------------------------------------------------
-    function setupUserGeolocation() {
-      if ("geolocation" in navigator) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            state.userLocation = {
-              lon: pos.coords.longitude,
-              lat: pos.coords.latitude
-            };
+    let userEntity = null;
 
-            viewer.entities.add({
-              name: "User Position",
+    function locateUser() {
+      if (!('geolocation' in navigator)) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          state.userLocation = { lon: pos.coords.longitude, lat: pos.coords.latitude };
+          if (!userEntity) {
+            userEntity = viewer.entities.add({
+              name: 'User Position',
               position: Cesium.Cartesian3.fromDegrees(state.userLocation.lon, state.userLocation.lat, 0),
               point: {
                 pixelSize: 14,
@@ -1042,7 +1363,7 @@ HUBBLE SPACE TELESCOPE
                 outlineWidth: 3
               },
               label: {
-                text: "VOUS ÊTES ICI / YOU ARE HERE",
+                text: tr('youAreHere'),
                 font: '12px "JetBrains Mono", sans-serif',
                 fillColor: Cesium.Color.WHITE,
                 outlineColor: Cesium.Color.BLACK,
@@ -1052,29 +1373,26 @@ HUBBLE SPACE TELESCOPE
                 pixelOffset: new Cesium.Cartesian2(0, -12)
               }
             });
-
-            const t = i18n[currentLang];
-            showToast(t.toastLocAvailable);
-          },
-          () => console.log("Geolocation denied or unavailable")
-        );
-      }
+          } else {
+            userEntity.position = Cesium.Cartesian3.fromDegrees(state.userLocation.lon, state.userLocation.lat, 0);
+          }
+          showToast(tr('toastLocAvailable'));
+        },
+        () => console.info('Geolocation denied or unavailable'),
+        { timeout: 15000, maximumAge: 5 * 60 * 1000 }
+      );
     }
 
-    document.getElementById('myLocationBtn').onclick = () => {
+    document.getElementById('myLocationBtn').addEventListener('click', () => {
       if (state.userLocation) {
         viewer.camera.flyTo({
-          destination: Cesium.Cartesian3.fromDegrees(
-            state.userLocation.lon,
-            state.userLocation.lat,
-            2500000
-          )
+          destination: Cesium.Cartesian3.fromDegrees(state.userLocation.lon, state.userLocation.lat, 2500000)
         });
       } else {
-        const t = i18n[currentLang];
-        showToast(t.toastLocBlocked);
+        showToast(tr('toastLocBlocked'));
+        locateUser();
       }
-    };
+    });
 
     // -------------------------------------------------------------
     // GESTION DU CLIC / TOUCH & SÉLECTION
@@ -1085,188 +1403,212 @@ HUBBLE SPACE TELESCOPE
       const picked = viewer.scene.pick(click.position, 10, 10);
       if (Cesium.defined(picked) && picked.primitive && picked.id && picked.id.type) {
         selectObject(picked.id);
-        // Sur mobile, si le HUD est ouvert, on peut le fermer pour mieux voir
-        if (window.innerWidth < 768 && isHudOpen) {
-          toggleHUD(false);
-        }
+        if (!desktopQuery.matches && isHudOpen) setHudOpen(false);
       }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
+    let lastHoverPick = 0;
     handler.setInputAction((movement) => {
+      const now = performance.now();
+      if (now - lastHoverPick < 100) return;
+      lastHoverPick = now;
       const picked = viewer.scene.pick(movement.endPosition, 6, 6);
       viewer.canvas.style.cursor = (Cesium.defined(picked) && picked.id && picked.id.type) ? 'pointer' : 'default';
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
-    function selectObject(obj) {
+    const TYPE_ICONS = {
+      satellite: '<i class="ph-bold ph-broadcast text-emerald-400"></i>',
+      debris: '<i class="ph-bold ph-warning-octagon text-red-400"></i>',
+      aircraft: '<i class="ph-bold ph-airplane-tilt text-amber-400"></i>',
+      balloon: '<i class="ph-bold ph-parachute text-fuchsia-400"></i>'
+    };
+
+    function selectObject(obj, options = {}) {
+      stopTracking();
       state.selectedObject = obj;
-      state.trackingActive = false;
-
       document.getElementById('telemetryCard').classList.remove('hidden');
+      document.getElementById('objTypeIcon').innerHTML = TYPE_ICONS[obj.type];
 
-      const icon = document.getElementById('objTypeIcon');
-      if (obj.type === 'satellite') icon.innerHTML = '<i class="ph-bold ph-broadcast text-emerald-400"></i>';
-      else if (obj.type === 'debris') icon.innerHTML = '<i class="ph-bold ph-warning-octagon text-red-400"></i>';
-      else if (obj.type === 'aircraft') icon.innerHTML = '<i class="ph-bold ph-airplane-tilt text-amber-400"></i>';
-      else if (obj.type === 'balloon') icon.innerHTML = '<i class="ph-bold ph-parachute text-fuchsia-400"></i>';
-      else if (obj.type === 'asteroid') icon.innerHTML = '<i class="ph-bold ph-meteor text-purple-400"></i>';
-
-      if (obj.primitive) {
-        selectionMarker.position = obj.primitive.position;
-        selectionMarker.label.text = obj.name;
-        selectionMarker.label.show = true;
-        selectionMarker.point.show = true;
+      if (currentPosition(obj, Date.now(), selectionPos)) {
+        obj.primitive.position = selectionPos;
       }
-
+      selectionMarker.label.text = obj.name;
+      selectionMarker.label.show = true;
+      selectionMarker.point.show = true;
       updateTelemetryCard(obj);
+      if (options.track) startTracking();
+    }
+
+    function clearSelection() {
+      stopTracking();
+      state.selectedObject = null;
+      document.getElementById('telemetryCard').classList.add('hidden');
+      selectionMarker.label.show = false;
+      selectionMarker.point.show = false;
+    }
+
+    function startTracking() {
+      const obj = state.selectedObject;
+      if (!obj) return;
+      state.trackingActive = true;
+      state.trackingInit = true;
+      showToast(tr('toastLockCamera', { name: obj.name }));
+    }
+
+    function stopTracking() {
+      if (!state.trackingActive) return;
+      state.trackingActive = false;
+      state.trackingInit = false;
+      viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
     }
 
     function updateTelemetryCard(obj) {
-      const t = i18n[currentLang];
+      const categories = {
+        satellite: 'catSat',
+        debris: 'catDebris',
+        aircraft: obj.simulated ? 'catAircraftSim' : 'catAircraft',
+        balloon: 'catBalloon'
+      };
+      let origin = obj.origin;
+      let extra = '';
+      if (obj.type === 'satellite') {
+        origin = tr('satOrigin');
+        extra = tr('satExtra', { id: obj.noradId });
+      } else if (obj.type === 'debris') {
+        origin = tr('debrisOrigin');
+        extra = tr('debrisExtra', { id: obj.noradId });
+      } else if (obj.type === 'aircraft') {
+        extra = tr(obj.simulated ? 'aircraftSimExtra' : 'aircraftExtra', { hdg: Math.round(obj.heading) });
+      } else if (obj.type === 'balloon') {
+        extra = tr('balloonExtra', {
+          dir: obj.climbMs >= 0 ? '↑' : '↓',
+          v: Math.abs(obj.climbMs).toFixed(1),
+          serial: obj.serial
+        });
+      }
 
-      let catName = t.catSat;
-      if (obj.type === 'debris') catName = t.catDebris;
-      else if (obj.type === 'aircraft') catName = t.catAircraft;
-      else if (obj.type === 'balloon') catName = t.catBalloon;
-      else if (obj.type === 'asteroid') catName = t.catAsteroid;
-
-      document.getElementById('objCategory').textContent = catName;
+      document.getElementById('objCategory').textContent = tr(categories[obj.type]);
       document.getElementById('objTitle').textContent = obj.name;
       document.getElementById('telLat').textContent = `${obj.lat.toFixed(3)}°`;
       document.getElementById('telLon').textContent = `${obj.lon.toFixed(3)}°`;
-      document.getElementById('telAlt').textContent = `${obj.alt.toLocaleString()} km`;
-      document.getElementById('telSpeed').textContent = `${obj.speed.toLocaleString()} km/h`;
-
-      let originText = obj.origin;
-      let extraText = obj.extra;
-      if (obj.type === 'debris') {
-        originText = t.debrisOrigin;
-        extraText = t.debrisExtra;
-      } else if (obj.type === 'balloon') {
-        originText = t.balloonOrigin;
-      } else if (obj.type === 'asteroid') {
-        originText = t.asteroidOrigin;
-      }
-
-      document.getElementById('telOrigin').textContent = originText;
-      document.getElementById('telExtra').textContent = extraText;
-
-      if (obj.primitive) {
-        selectionMarker.position = obj.primitive.position;
-      }
+      document.getElementById('telAlt').textContent = `${formatNumber(obj.alt, obj.alt < 100 ? 1 : 0)} km`;
+      document.getElementById('telSpeed').textContent = `${formatNumber(Math.round(obj.speed))} km/h`;
+      document.getElementById('telOrigin').textContent = origin;
+      document.getElementById('telExtra').textContent = extra;
     }
 
-    document.getElementById('trackObjectBtn').onclick = () => {
-      if (state.selectedObject && state.selectedObject.primitive) {
-        state.trackingActive = true;
-        const t = i18n[currentLang];
-        showToast(`${t.toastLockCamera} ${state.selectedObject.name}`);
-      }
-    };
+    document.getElementById('trackObjectBtn').addEventListener('click', startTracking);
 
-    document.getElementById('closeFocusBtn').onclick = () => {
-      state.trackingActive = false;
-      viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    document.getElementById('closeFocusBtn').addEventListener('click', () => {
+      stopTracking();
+      const home = state.userLocation || { lon: 2.35, lat: 48.85 };
       viewer.camera.flyTo({
-        destination: Cesium.Cartesian3.fromDegrees(2.35, 48.85, 20000000)
+        destination: Cesium.Cartesian3.fromDegrees(home.lon, home.lat, 20000000)
       });
-    };
+    });
 
-    document.getElementById('closeTelemetryBtn').onclick = () => {
-      document.getElementById('telemetryCard').classList.add('hidden');
-      state.selectedObject = null;
-      state.trackingActive = false;
-      selectionMarker.label.show = false;
-      selectionMarker.point.show = false;
-      viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
-    };
+    document.getElementById('closeTelemetryBtn').addEventListener('click', clearSelection);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.selectedObject) clearSelection();
+    });
 
     // -------------------------------------------------------------
     // FILTRES D'AFFICHAGE & RECHERCHE
     // -------------------------------------------------------------
+    const searchInput = document.getElementById('globalSearch');
+
     function updateVisibility() {
-      const showSat = document.getElementById('layerSatellites').checked;
-      const showDebris = document.getElementById('layerDebris').checked;
-      const showPlanes = document.getElementById('layerAviation').checked;
-      const showBalloons = document.getElementById('layerBalloons').checked;
-      const showNEO = document.getElementById('layerAsteroids').checked;
-      const query = document.getElementById('globalSearch').value.trim().toUpperCase();
-
-      let totalCount = 0;
-
-      function applyFilter(list, layerEnabled) {
-        list.forEach(item => {
-          const matchQuery = item.name.toUpperCase().includes(query);
-          const isVisible = layerEnabled && matchQuery;
-          item.visible = isVisible;
-          if (item.primitive) item.primitive.show = isVisible;
-          if (isVisible) totalCount++;
-        });
+      const query = searchInput.value.trim().toUpperCase();
+      for (const name of Object.keys(layerCheckboxes)) {
+        const enabled = layerCheckboxes[name].checked;
+        for (const obj of state[name]) {
+          obj.visible = enabled && (!query || obj.searchText.includes(query));
+          obj.primitive.show = obj.visible && obj.hasFix;
+        }
       }
-
-      applyFilter(state.satellites, showSat);
-      applyFilter(state.debris, showDebris);
-      applyFilter(state.aircraft, showPlanes);
-      applyFilter(state.balloons, showBalloons);
-      applyFilter(state.asteroids, showNEO);
-
-      const t = i18n[currentLang];
-      document.getElementById('totalVisibleCounter').textContent = `${totalCount} ${t.objectsUnit}`;
+      refreshTotal();
     }
 
-    ['layerSatellites', 'layerDebris', 'layerAviation', 'layerBalloons', 'layerAsteroids'].forEach(id => {
-      document.getElementById(id).addEventListener('change', updateVisibility);
+    function refreshTotal() {
+      let total = 0;
+      for (const name of Object.keys(layerCheckboxes)) {
+        for (const obj of state[name]) {
+          if (obj.visible && obj.hasFix) total++;
+        }
+      }
+      document.getElementById('totalVisibleCounter').textContent = `${formatNumber(total)} ${tr('objectsUnit')}`;
+    }
+
+    // Une couche ou un filtre qui se réactive doit repositionner ses objets sans attendre la prochaine seconde
+    function onFilterChanged() {
+      updateVisibility();
+      updateOrbitalCalculations();
+      updateKinematicLayers(Date.now());
+    }
+
+    Object.values(layerCheckboxes).forEach((input) => input.addEventListener('change', onFilterChanged));
+
+    let searchTimer = null;
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(onFilterChanged, CONFIG.searchDebounceMs);
     });
 
-    document.getElementById('globalSearch').addEventListener('input', updateVisibility);
-
-    document.getElementById('layerClouds').addEventListener('change', (e) => {
-      if (weatherLayer) {
-        weatherLayer.show = e.target.checked;
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !searchInput.value.trim()) return;
+      clearTimeout(searchTimer);
+      onFilterChanged();
+      const match = [state.satellites, state.aircraft, state.balloons, state.debris]
+        .flat()
+        .find((obj) => obj.visible && obj.hasFix);
+      if (match) {
+        selectObject(match, { track: true });
+        searchInput.blur();
+      } else {
+        showToast(tr('toastNoMatch'));
       }
     });
 
-    document.getElementById('satGroupSelect').addEventListener('change', (e) => {
-      loadSatellites(e.target.value);
-    });
+    document.getElementById('satGroupSelect').addEventListener('change', (e) => loadSatellites(e.target.value));
 
-    document.getElementById('refreshPlanesBtn').onclick = () => {
-      loadAviationTraffic();
-      const t = i18n[currentLang];
-      showToast(t.toastFlightRefresh);
-    };
-
+    let toastTimer = null;
     function showToast(msg) {
       const toast = document.getElementById('toast');
       toast.textContent = msg;
       toast.style.opacity = '1';
-      setTimeout(() => { toast.style.opacity = '0'; }, 3000);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.style.opacity = '0'; }, 3000);
     }
 
     // -------------------------------------------------------------
     // DÉMARRAGE DE L'APPLICATION
     // -------------------------------------------------------------
-    window.onload = async () => {
-      // Configuration de la langue initiale
-      setLanguage(currentLang);
+    // Interface traduite et panneau positionné dès l'exécution, sans attendre l'événement load
+    setHudOpen(isHudOpen);
+    setLanguage(currentLang);
 
-      // Vue caméra orbitale initiale
+    window.addEventListener('load', async () => {
       viewer.camera.setView({
         destination: Cesium.Cartesian3.fromDegrees(2.35, 48.85, 22000000)
       });
 
-      setupUserGeolocation();
+      locateUser();
+      setInterval(tick, 1000);
 
-      // Chargement simultané des calques
-      loadSpaceDebris();
-      loadStratosphericBalloons();
-      loadNearEarthAsteroids();
-      loadAviationTraffic();
-      await loadSatellites('stations');
+      // Chaque chargeur gère ses propres erreurs : une source en panne ne bloque pas les autres
+      initWeatherLayer();
+      setInterval(initWeatherLayer, CONFIG.weatherRefreshMs);
+      loadBalloons();
+      setInterval(loadBalloons, CONFIG.balloonRefreshMs);
+      loadNeoApproaches();
+      refreshAircraft(true);
+      setInterval(() => refreshAircraft(false), CONFIG.aircraftRefreshMs);
 
-      // Boucle orbitale cadencée à 1 seconde
-      setInterval(updateOrbitalCalculations, 1000);
-      updateOrbitalCalculations();
-    };
+      // CelesTrak : requêtes séquentielles pour rester raisonnable côté débit
+      await loadSatellites(currentSatGroup);
+      await loadDebris();
+    });
   </script>
 </body>
 </html>
